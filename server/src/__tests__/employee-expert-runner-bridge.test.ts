@@ -16,12 +16,17 @@ import {
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
 const EXPERT_ID = "22222222-2222-4222-8222-222222222222";
+const DELEGATION_SCOPE = `org:${ORG_ID}`;
+const FIXED_NOW = () => Date.parse("2026-11-28T08:05:00Z");
+
 const OWNER_CRED: EmployeeCredentialContext = {
   orgId: ORG_ID,
   instanceId: "inst-1",
   issuer: "https://iam.example.com",
   subject: "emp-alice",
-  delegationScope: `org:${ORG_ID}`,
+  verifiedAt: "2026-11-28T08:00:00Z",
+  validUntil: "2026-11-28T09:00:00Z",
+  activeOrgIds: [ORG_ID],
 };
 
 describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation", () => {
@@ -36,7 +41,9 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
     const largeDocContent = "K8s WarmPool Benchmark Line.\n".repeat(250); // > 4 KiB
     const service = createEmployeeExpertsService({
       store,
+      verifyCredential: (tok) => (tok === "tok_alice" ? OWNER_CRED : null),
       isIsolationVerified: () => true,
+      now: FIXED_NOW,
       authorizeReuseRef: (refId) => ({
         allowed: true,
         sourceAttribution: `kb:${refId}`,
@@ -81,6 +88,7 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
 
     const bridge = createEmployeeExpertRunnerBridge({
       store,
+      now: FIXED_NOW,
       loadExpertProfile: async ({ orgId, expertId, delegationScope }) => ({
         adapterType: "paperclip_runner",
         harnessSupportsResume: true,
@@ -110,24 +118,30 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
 
     const worker = createEmployeeExpertDispatchWorker({
       store,
+      now: FIXED_NOW,
       isIsolationVerified: () => true,
       dispatchRun: bridge.dispatchRun,
       onCancelRun: bridge.onCancelRun,
     });
 
     // 1. Initial task creation with both small & large (> 4 KiB) reuseRefs -> cold_start.
-    const created = await service.createTaskAsync(OWNER_CRED, {
-      requestId: "req-e2e-1",
+    const created = await service.createTask({
+      bearerToken: "tok_alice",
+      orgId: ORG_ID,
       expertId: EXPERT_ID,
+      delegationScope: DELEGATION_SCOPE,
+      requestId: "req-e2e-1",
       taskText: "Evaluate warm-pool latency and Kata-FC overhead.",
+      payloadDigest: "sha256:e2e-1",
       reuseRefs: ["ref-small", "ref-large-spec"],
     });
+    const taskId = created.body.taskId;
     const poll1 = await worker.pollOnce();
     expect(poll1.dispatched).toBe(1);
     expect(launchedRuns).toHaveLength(1);
 
     const launch1 = launchedRuns[0]!;
-    const expectedNativeIssueId = deriveExpertNativeIssueUuidV5(ORG_ID, created.taskId);
+    const expectedNativeIssueId = deriveExpertNativeIssueUuidV5(ORG_ID, taskId);
     expect(launch1.input.scopeKind).toBe("company");
     expect(launch1.input.issueId).toBeNull();
     expect(launch1.input.nativeIssueId).toBe(expectedNativeIssueId);
@@ -145,7 +159,7 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
 
     // Runner reaches waiting_user -> Layer 5 projection emits waitingUserNotice.
     const waitingTask = await bridge.handleRunTerminalOutcome({
-      taskId: created.taskId,
+      taskId,
       runId: launch1.runId,
       runGeneration: 1,
       intentKind: "initial",
@@ -160,9 +174,13 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
 
     // 2. Follow-up with live agent_task_sessions -> hot_resume skips L1/L2 & rotates sandboxClaimName (-g2).
     sessionParams = { sessionId: "native-sess-001", provider: "codex" };
-    await service.followupTaskAsync(OWNER_CRED, created.taskId, {
+    await service.createFollowup({
+      bearerToken: "tok_alice",
+      orgId: ORG_ID,
+      taskId,
       requestId: "req-e2e-2",
       taskText: "Target the Medium ARM64 tenant tier.",
+      payloadDigest: "sha256:e2e-2",
       reuseRefs: ["ref-small"],
     });
     const poll2 = await worker.pollOnce();
@@ -180,7 +198,7 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
     // Stale generation 1 callback must be rejected by monotonic runGeneration fence.
     await expect(
       bridge.handleRunTerminalOutcome({
-        taskId: created.taskId,
+        taskId,
         runId: launch1.runId,
         runGeneration: 1,
         intentKind: "initial",
@@ -191,9 +209,13 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
 
     // 3. Simulated session loss -> next follow-up falls back to deterministic cold_rebuild + fail-closed sources/artifacts.
     sessionParams = null;
-    await service.followupTaskAsync(OWNER_CRED, created.taskId, {
+    await service.createFollowup({
+      bearerToken: "tok_alice",
+      orgId: ORG_ID,
+      taskId,
       requestId: "req-e2e-3",
       taskText: "Produce the final recommendation.",
+      payloadDigest: "sha256:e2e-3",
     });
     const poll3 = await worker.pollOnce();
     expect(poll3.dispatched).toBe(1);
@@ -205,7 +227,7 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
     expect(String(launch3.input.contextSnapshot.prompt)).toContain("<delegra_state>");
 
     const finalTask = await bridge.handleRunTerminalOutcome({
-      taskId: created.taskId,
+      taskId,
       runId: launch3.runId,
       runGeneration: 3,
       intentKind: "followup",
@@ -233,7 +255,7 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
       contextSnapshot: launch3.input.contextSnapshot,
     };
     const taskDesc: PrivateEmployeeExpertTaskDescriptor = {
-      taskId: created.taskId,
+      taskId,
       orgId: ORG_ID,
       responsibleUserId: OWNER_CRED.subject,
       visibility: "private",
@@ -269,9 +291,20 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
       }),
     ).toHaveLength(0);
 
-    const wsEvent = { companyId: ORG_ID, type: "heartbeat.run.status", payload: { runId: launch3.runId } };
-    expect(isPrivateEmployeeExpertEventVisibleToActor(wsEvent, taskDesc, { userId: "emp-alice", companyId: ORG_ID })).toBe(true);
-    expect(isPrivateEmployeeExpertEventVisibleToActor(wsEvent, taskDesc, { userId: "emp-bob-colleague", companyId: ORG_ID })).toBe(false);
+    const wsEvent = {
+      companyId: ORG_ID,
+      type: "heartbeat.run.status" as const,
+      payload: { runId: launch3.runId },
+    };
+    expect(
+      isPrivateEmployeeExpertEventVisibleToActor(wsEvent, taskDesc, { userId: "emp-alice", companyId: ORG_ID }),
+    ).toBe(true);
+    expect(
+      isPrivateEmployeeExpertEventVisibleToActor(wsEvent, taskDesc, {
+        userId: "emp-bob-colleague",
+        companyId: ORG_ID,
+      }),
+    ).toBe(false);
     expect(cancelledRuns).toHaveLength(0);
     expect(revokedGatewayRuns).toHaveLength(0);
   });
@@ -283,7 +316,9 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
 
     const service = createEmployeeExpertsService({
       store,
+      verifyCredential: (tok) => (tok === "tok_alice" ? OWNER_CRED : null),
       isIsolationVerified: () => true,
+      now: FIXED_NOW,
       listOrgExperts: async () => ({
         catalogVersion: "cv_1",
         completeness: "complete",
@@ -292,8 +327,19 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
             expertId: EXPERT_ID,
             displayName: "K8s Architect",
             disambiguation: null,
-            summary: { disclosureState: "available", responsibility: null, capabilities: [], toolScope: [], updatedAt: null },
-            access: { readable: true, callableInOrg: true, callableReason: "granted", authContinuityDigest: "sha256:1" },
+            summary: {
+              disclosureState: "available",
+              responsibility: null,
+              capabilities: [],
+              toolScope: [],
+              updatedAt: null,
+            },
+            access: {
+              readable: true,
+              callableInOrg: true,
+              callableReason: "granted",
+              authContinuityDigest: "sha256:1",
+            },
             availability: { acceptingTasks: "accepting", reason: null },
           },
         ],
@@ -312,6 +358,7 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
 
     const bridge = createEmployeeExpertRunnerBridge({
       store,
+      now: FIXED_NOW,
       loadExpertProfile: async ({ orgId, expertId, delegationScope }) => ({
         adapterType: "paperclip_runner",
         harnessSupportsResume: true,
@@ -325,25 +372,35 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
 
     const worker = createEmployeeExpertDispatchWorker({
       store,
+      now: FIXED_NOW,
       isIsolationVerified: () => true,
       dispatchRun: bridge.dispatchRun,
       onCancelRun: bridge.onCancelRun,
     });
 
-    const created = await service.createTaskAsync(OWNER_CRED, {
-      requestId: "req-cancel-1",
+    const created = await service.createTask({
+      bearerToken: "tok_alice",
+      orgId: ORG_ID,
       expertId: EXPERT_ID,
+      delegationScope: DELEGATION_SCOPE,
+      requestId: "req-cancel-1",
       taskText: "Long running analysis",
+      payloadDigest: "sha256:cancel-1",
     });
+    const taskId = created.body.taskId;
     await worker.pollOnce();
 
-    await service.cancelTaskAsync(OWNER_CRED, created.taskId);
+    await service.cancelTask({
+      bearerToken: "tok_alice",
+      orgId: ORG_ID,
+      taskId,
+    });
     const cancelPoll = await worker.pollOnce();
     expect(cancelPoll.completed).toBe(1);
     expect(cancelHeartbeatRun).toHaveBeenCalledWith("run_cancel_target", "Employee expert task cancelled");
     expect(revokeGatewayRun).toHaveBeenCalledWith("run_cancel_target", "cancelled");
 
-    const cancelledTask = await store.findTaskById(created.taskId);
+    const cancelledTask = await store.findTaskById(taskId);
     expect(cancelledTask?.status).toBe("cancelled");
   });
 });
