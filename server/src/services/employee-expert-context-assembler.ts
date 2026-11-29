@@ -150,8 +150,8 @@ function sanitizeRefFilename(refId: string, usedNames: Set<string>): string {
   const base = refId
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^[.-]+|[.-]+$/g, "")
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
     .slice(0, 48);
   const shortHash = createHash("sha256").update(refId, "utf8").digest("hex").slice(0, 8);
   let candidate = `${base || "ref"}-${shortHash}.txt`;
