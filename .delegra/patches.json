@@ -953,6 +953,19 @@
       "verifiedAt": "2026-11-29",
       "retireWhen": "An accepted upstream release changes the default automatic database backup interval from 60 minutes to daily (1440 minutes) or introduces a daily-retention default that prevents hourly dumps from flooding local disks.",
       "notes": "Closes hrygo/Delegra#65. Changes the default automatic database backup interval from 60 minutes to 1440 minutes (daily) across shared config schema, server config fallback, CLI onboard/configure/worktree defaults, database prompt defaults, and corresponding unit tests."
+    },
+    {
+      "id": "delegra-k8s-warm-pool-priority-class",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "8cfb531ccf338a4d86a7010dcd7108b5465be639"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-29",
+      "verifiedAt": "2026-11-29",
+      "retireWhen": "An accepted upstream release defines the paperclip-warm-pool PriorityClass in priority-classes.yaml.",
+      "notes": "Refs hrygo/heluo-forge#420. Adds the missing paperclip-warm-pool PriorityClass (value 20000, preemptionPolicy Never) to packages/plugins/sandbox-providers/kubernetes/manifests/priority-classes.yaml so warm-pool-v1beta1.yaml and scripts/verify-k8s-scheduling-e2e.sh resolve cleanly."
     }
   ]
 }

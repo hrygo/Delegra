@@ -20,4 +20,15 @@ metadata:
 value: 50000
 globalDefault: false
 preemptionPolicy: Never
-description: "Background expert agent jobs, warm-pool placeholders, and image prepullers."
+description: "Background expert agent jobs and image prepullers."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: paperclip-warm-pool
+  labels:
+    app.kubernetes.io/part-of: paperclip-sandbox-kubernetes
+value: 20000
+globalDefault: false
+preemptionPolicy: Never
+description: "Warm-pool placeholder sandboxes preemptible by interactive/batch runs."
