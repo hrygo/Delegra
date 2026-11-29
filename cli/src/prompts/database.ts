@@ -16,7 +16,7 @@ export async function promptDatabase(current?: DatabaseConfig): Promise<Database
     embeddedPostgresPort: 54329,
     backup: {
       enabled: true,
-      intervalMinutes: 60,
+      intervalMinutes: 1440,
       retentionDays: 30,
       dir: defaultBackupDir,
     },
@@ -117,12 +117,12 @@ export async function promptDatabase(current?: DatabaseConfig): Promise<Database
     process.exit(0);
   }
 
-  const backupIntervalDefault = String(base.backup.intervalMinutes || 60);
+  const backupIntervalDefault = String(base.backup.intervalMinutes || 1440);
   const backupRetentionDefault = String(base.backup.retentionDays || 30);
   const backupIntervalInput = await p.text({
     message: "Backup interval (minutes)",
     defaultValue: backupIntervalDefault,
-    placeholder: "60",
+    placeholder: "1440",
     validate: (val) => {
       const n = Number(val || backupIntervalDefault);
       if (!Number.isInteger(n) || n < 1) return "Interval must be a positive integer";

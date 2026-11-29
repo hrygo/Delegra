@@ -94,7 +94,7 @@ describe("promptDatabase accepts defaults", () => {
     expect(db.mode).toBe("embedded-postgres");
     expect(db.embeddedPostgresPort).toBe(54329);
     expect(db.embeddedPostgresDataDir).toBeTruthy();
-    expect(db.backup.intervalMinutes).toBe(60);
+    expect(db.backup.intervalMinutes).toBe(1440);
     expect(db.backup.retentionDays).toBe(30);
     expect(db.backup.dir).toBeTruthy();
   });
@@ -113,7 +113,7 @@ describe("promptDatabase accepts defaults", () => {
 
     const interval = validatorFor("Backup interval (minutes)");
     expect(interval("")).toBeUndefined();
-    expect(interval("60")).toBeUndefined();
+    expect(interval("1440")).toBeUndefined();
     expect(interval("0")).toBeTruthy();
     expect(interval("999999")).toBeTruthy();
 

@@ -24,6 +24,7 @@ describe("paperclip config schema", () => {
 
     expect(parsed.database.embeddedPostgresDataDir).toBe("~/.paperclip/instances/default/db");
     expect(parsed.database.backup.dir).toBe("~/.paperclip/instances/default/data/backups");
+    expect(parsed.database.backup.intervalMinutes).toBe(1440);
     expect(parsed.logging.logDir).toBe("~/.paperclip/instances/default/logs");
     expect(parsed.storage.localDisk.baseDir).toBe("~/.paperclip/instances/default/data/storage");
     expect(parsed.secrets.localEncrypted.keyFilePath).toBe("~/.paperclip/instances/default/secrets/master.key");
