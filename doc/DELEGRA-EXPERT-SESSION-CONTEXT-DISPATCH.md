@@ -1,9 +1,9 @@
 # Delegra Stage B3 Design: Expert Agent Session Persistence, Context Construction, and Dispatch Worker
 
-- **Tracking Issue**: `hrygo/Delegra#101`
-- **Prerequisite Foundation**: `hrygo/Delegra#100` (Stage B2: `#96`, `#97`, `#98`, `#99`), `hrygo/heluo-forge#484` (DSH Stage C4)
+- **Tracking Issue**: `hrygo/Delegra#101` (Closed)
+- **Prerequisite Foundation**: `hrygo/Delegra#100` (Stage B2: `#96`, `#97`, `#98`, `#99`), `hrygo/heluo-forge#484` (DSH Stage C4, Merged)
 - **Contract Reference**: `CORP-DSH-EXPERT-001` (§5–§8), `CORP-DSH-DESIGN-023` (§3.6, §5.1)
-- **Status**: Finalized Design (RFC v3 — Audit + 2026 Industry Best-Practice Hardened)
+- **Status**: Implemented & Merged into `deploy` (`#104` RFC v3, `#105` Stage B3-1, `#106` Stage B3-2, `#107` Stage B3-3, merge `457d18fd`, 2026-11-29)
 
 ---
 
@@ -251,8 +251,8 @@ export interface AssembledExpertSessionContext {
 
 ## 7. Phased Rollout & Verification Plan
 
-| Phase | Deliverables | Verification |
-| :--- | :--- | :--- |
-| **Stage B3-1: Store Leasing, Heartbeat Renewal, Follow-up Snapshot Freeze & Dispatch Worker** | Persist frozen `reuseRefSnapshots` + `executionContext` in `createFollowupAtomically`; add `claimNextDispatchIntents` (`FOR UPDATE SKIP LOCKED`, `maxAttempts = 3`, backoff, DLQ), **30s/90s `renewDispatchIntentLease`**, deterministic `native_issue_id` UUIDv5, `cancel` short-circuit, and `employee-expert-dispatch-worker.ts` lifecycle wiring in `app.ts` | Unit + PG integration tests: concurrent worker claims (no double dispatch), lease heartbeat preventing premature reclaim, crash reclaim after 90s, poison-pill retry cap -> terminal `failed`, `followup` snapshot persistence, stale `runGeneration` rejection, and `cancel` lease revocation |
-| **Stage B3-2: Prefix-Cache-Safe Context Assembler & Tiered Just-in-Time L3** | Implement `employee-expert-context-assembler.ts` (static L1 prefix, structured L2 compaction, **tiered L3 `<= 4 KiB` inline / `> 4 KiB` `/run/delegra-refs/<refId>` index**, dual token+char budget, `cold_start` / `hot_resume` / `cold_rebuild`) | Unit tests covering L1 byte stability (prefix cache), `hot_resume` skipping L1/L2, `<= 4 KiB` inline vs `> 4 KiB` on-demand ref staging, CJK/JSON token budget enforcement, and prompt-injection isolation |
-| **Stage B3-3: End-to-End Runner & DSH Integration** | Wire private `heartbeat_runs` (with `native_issue_id` UUIDv5) -> Paperclip Runner + `native_runner_checkpoints` + `/run/delegra-refs/` mount -> `publishTaskResultAsync` -> DSH `forge_experts.get_result` | Cross-package E2E test: initial task -> `waiting_user` -> follow-up hot resume -> simulated session loss cold rebuild -> final attributed result envelope + 4-role ACL negative check |
+| Phase | Deliverables | Verification | Status |
+| :--- | :--- | :--- | :--- |
+| **Stage B3-1: Store Leasing, Heartbeat Renewal, Follow-up Snapshot Freeze & Dispatch Worker** | Persist frozen `reuseRefSnapshots` + `executionContext` in `createFollowupAtomically`; add `claimNextDispatchIntents` (`FOR UPDATE SKIP LOCKED`, `maxAttempts = 3`, backoff, DLQ), **30s/90s `renewDispatchIntentLease`**, deterministic `native_issue_id` UUIDv5, `cancel` short-circuit, and `employee-expert-dispatch-worker.ts` | Unit + PG integration tests: concurrent worker claims (no double dispatch), lease heartbeat preventing premature reclaim, crash reclaim after 90s, poison-pill retry cap -> terminal `failed`, `followup` snapshot persistence, stale `runGeneration` rejection, and `cancel` lease revocation | **Merged** (`#105`, `f2dd4804`) |
+| **Stage B3-2: Prefix-Cache-Safe Context Assembler & Tiered Just-in-Time L3** | Implement `employee-expert-context-assembler.ts` (static L1 prefix, structured L2 compaction, **tiered L3 `<= 4 KiB` inline / `> 4 KiB` `/run/delegra-refs/<refId>` index**, dual token+char budget, `cold_start` / `hot_resume` / `cold_rebuild`) | Unit tests covering L1 byte stability (prefix cache), `hot_resume` skipping L1/L2, `<= 4 KiB` inline vs `> 4 KiB` on-demand ref staging, CJK/JSON token budget enforcement, and prompt-injection isolation | **Merged** (`#106`, `30eb7246`) |
+| **Stage B3-3: End-to-End Runner & DSH Integration** | Wire `employee-expert-runner-bridge.ts` (private `heartbeat_runs` with `native_issue_id` UUIDv5, `agent_task_sessions` hot-resume, `cancelRun` + `expertGatewayAuthz.revokeRun`, fail-closed Layer 5 projection) and dispatch worker lifecycle in `server/src/app.ts` | Cross-package E2E test (`employee-expert-runner-bridge.test.ts`): initial task -> `waiting_user` -> follow-up hot resume -> simulated session loss cold rebuild -> final attributed result envelope + 4-role ACL negative check; 56/56 `full-ci` green | **Merged** (`#107`, `457d18fd`, closes `#101`) |
