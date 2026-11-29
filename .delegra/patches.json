@@ -762,7 +762,7 @@
       "status": "active",
       "commits": [
         "fd1b6c575c21aee8b305d846abf790eb1ac728bb",
-        "aa1fc85eb954db44a7a56c7f7a7ecd1759ae0320",
+        "aa1fc85eb954db44a7a7ecd1759ae0320",
         "c0a8f9a27e293c5587e1648284385312047bb439",
         "63569e7ff042d80d6d993336066855d66ba3f7f4",
         "f6feaa2a033ff84fb94eb96633f732b01960d1d5"
@@ -932,13 +932,14 @@
       "commits": [
         "e69dd99ffbfb702e37bbeeebf4bda14f94cd010b",
         "8c1f76b0938ea1fc685307a7a0ed35ab4406ca0c",
-        "8e7d395bcb7ea40fb574ee9dbf2ff454c1fc032d"
+        "8e7d395bcb7ea40fb574ee9dbf2ff454c1fc032d",
+        "2367bd22f71809341f8d70cc4b7523f09de7beb5"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-12-28",
       "verifiedAt": "2026-11-28",
       "retireWhen": "An accepted upstream release wires the Stage B3-3 employee expert runner bridge, private heartbeat_runs with deterministic native_issue_id UUIDv5, Layer 5 result projection, and app.ts dispatch worker lifecycle.",
-      "notes": "Closes hrygo/Delegra#101 (Stage B3-3). Adds server/src/services/employee-expert-runner-bridge.ts bridging the Stage B3-1 dispatch worker and Stage B3-2 context assembler to private heartbeat_runs (scopeKind='company', issueId=null, nativeIssueId=UUIDv5, stagedReadOnlyRefFiles for /run/delegra-refs/), agent_task_sessions hot-resume lookup, heartbeat cancelRun + zero-trust expertGatewayAuthz.revokeRun on cancel, and fail-closed Layer 5 result/source/artifact projection; wires createPgEmployeeExpertRunnerBridge and createEmployeeExpertDispatchWorker lifecycle + graceful shutdown in server/src/app.ts; adds end-to-end lifecycle and 4-role ACL tests in server/src/__tests__/employee-expert-runner-bridge.test.ts."
+      "notes": "Closes hrygo/Delegra#101 (Stage B3-3). Adds server/src/services/employee-expert-runner-bridge.ts bridging the Stage B3-1 dispatch worker and Stage B3-2 context assembler to private heartbeat_runs (scopeKind='company', issueId=null, nativeIssueId=UUIDv5, stagedReadOnlyRefFiles for /run/delegra-refs/), agent_task_sessions hot-resume lookup, heartbeat cancelRun + zero-trust expertGatewayAuthz.revokeRun on cancel, and fail-closed Layer 5 result/source/artifact projection; wires createPgEmployeeExpertRunnerBridge and createEmployeeExpertDispatchWorker lifecycle + graceful shutdown in server/src/app.ts; adds end-to-end lifecycle and 4-role ACL tests in server/src/__tests__/employee-expert-runner-bridge.test.ts; and strips dots in sanitizeRefFilename so embedded '..' sequences cannot survive in /run/delegra-refs/ paths."
     }
   ]
 }
