@@ -940,6 +940,19 @@
       "verifiedAt": "2026-11-28",
       "retireWhen": "An accepted upstream release wires the Stage B3-3 employee expert runner bridge, private heartbeat_runs with deterministic native_issue_id UUIDv5, Layer 5 result projection, and app.ts dispatch worker lifecycle.",
       "notes": "Closes hrygo/Delegra#101 (Stage B3-3). Adds server/src/services/employee-expert-runner-bridge.ts bridging the Stage B3-1 dispatch worker and Stage B3-2 context assembler to private heartbeat_runs (scopeKind='company', issueId=null, nativeIssueId=UUIDv5, stagedReadOnlyRefFiles for /run/delegra-refs/), agent_task_sessions hot-resume lookup, heartbeat cancelRun + zero-trust expertGatewayAuthz.revokeRun on cancel, and fail-closed Layer 5 result/source/artifact projection; wires createPgEmployeeExpertRunnerBridge and createEmployeeExpertDispatchWorker lifecycle + graceful shutdown in server/src/app.ts; adds end-to-end lifecycle and 4-role ACL tests in server/src/__tests__/employee-expert-runner-bridge.test.ts; and strips dots in sanitizeRefFilename so embedded '..' sequences cannot survive in /run/delegra-refs/ paths."
+    },
+    {
+      "id": "delegra-db-backup-default-daily",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "8d3ca796ead6039ecf273d05da96f358e4444a78"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-29",
+      "verifiedAt": "2026-11-29",
+      "retireWhen": "An accepted upstream release changes the default automatic database backup interval from 60 minutes to daily (1440 minutes) or introduces a daily-retention default that prevents hourly dumps from flooding local disks.",
+      "notes": "Closes hrygo/Delegra#65. Changes the default automatic database backup interval from 60 minutes to 1440 minutes (daily) across shared config schema, server config fallback, CLI onboard/configure/worktree defaults, database prompt defaults, and corresponding unit tests."
     }
   ]
 }

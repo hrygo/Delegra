@@ -275,7 +275,7 @@ export function loadConfig(override?: PaperclipConfig | null): Config {
     1,
     Number(process.env.PAPERCLIP_DB_BACKUP_INTERVAL_MINUTES) ||
       fileDatabaseBackup?.intervalMinutes ||
-      60,
+      1440,
   );
   const databaseBackupRetentionDays = Math.max(
     1,
