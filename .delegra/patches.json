@@ -965,7 +965,7 @@
       "reviewBy": "2026-12-29",
       "verifiedAt": "2026-11-29",
       "retireWhen": "An accepted upstream release defines the paperclip-warm-pool PriorityClass in priority-classes.yaml.",
-      "notes": "Adds the missing paperclip-warm-pool PriorityClass (value 20000, preemptionPolicy Never) to packages/plugins/sandbox-providers/kubernetes/manifests/priority-classes.yaml so warm-pool-v1beta1.yaml and scripts/verify-k8s-scheduling-e2e.sh resolve cleanly."
+      "notes": "Refs hrygo/heluo-forge#420. Adds the missing paperclip-warm-pool PriorityClass (value 20000, preemptionPolicy Never) to packages/plugins/sandbox-providers/kubernetes/manifests/priority-classes.yaml so warm-pool-v1beta1.yaml and scripts/verify-k8s-scheduling-e2e.sh resolve cleanly."
     }
   ]
 }
