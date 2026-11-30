@@ -1,0 +1,36 @@
+# Kubernetes ValidatingAdmissionPolicy (GA in Kubernetes >= 1.30) bounding the
+# blast radius of `paperclip-server`'s ClusterRole: denies `pods/exec`, `secrets`,
+# and `rolebindings` mutations by `paperclip-server` in cluster system namespaces.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: delegra-control-plane-rbac-boundary
+  labels:
+    app.kubernetes.io/part-of: delegra-control-plane
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["pods/exec", "secrets", "serviceaccounts"]
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["roles", "rolebindings"]
+  validations:
+    - expression: >-
+        request.userInfo.username != 'system:serviceaccount:paperclip:paperclip-server' ||
+        !(request.namespace in ['kube-system', 'kube-public', 'kube-node-lease', 'karpenter', 'keda', 'external-secrets', 'cert-manager', 'ingress-nginx'])
+      message: "paperclip-server ServiceAccount is forbidden from mutating secrets, RBAC, or executing into pods in system namespaces."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: delegra-control-plane-rbac-boundary
+  labels:
+    app.kubernetes.io/part-of: delegra-control-plane
+spec:
+  policyName: delegra-control-plane-rbac-boundary
+  validationActions: [Deny]

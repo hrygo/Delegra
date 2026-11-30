@@ -45,6 +45,17 @@ patches:
         path: /metadata/annotations/eks.amazonaws.com~1role-arn
         value: "arn:aws:iam::<PROD_AWS_ACCOUNT_ID>:role/delegra-paperclip-server-prod"
   - target:
+      kind: Ingress
+      name: paperclip-server
+      namespace: paperclip
+    patch: |-
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: "<DELEGRA_PROD_DOMAIN>"
+      - op: replace
+        path: /spec/rules/0/host
+        value: "<DELEGRA_PROD_DOMAIN>"
+  - target:
       kind: EC2NodeClass
       name: expert-sandbox-arm64
     patch: |-

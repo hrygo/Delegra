@@ -16,7 +16,10 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - paperclip-server-rbac.yaml
+  - paperclip-server-rbac-guard.yaml
   - paperclip-server-deployment.yaml
+  - paperclip-server-ingress.yaml
+  - paperclip-db-migrate-job.yaml
   - delegra-gateway-proxy-headless.yaml
   - delegra-gateway-proxy-control-plane-netpol.yaml
   - karpenter-ec2nodeclasses.yaml

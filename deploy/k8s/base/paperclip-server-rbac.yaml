@@ -19,16 +19,20 @@ metadata:
     app.kubernetes.io/name: paperclip-server
     app.kubernetes.io/part-of: delegra-control-plane
 rules:
-  # Lazy per-company tenant namespace reconciliation (SSA) and sandbox Pod/Secret lifecycle.
+  # Lazy per-company tenant namespace reconciliation (SSA) and sandbox Pod lifecycle.
   - apiGroups: [""]
     resources:
       - namespaces
       - serviceaccounts
       - resourcequotas
       - limitranges
-      - secrets
       - pods
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Per-run Secret lifecycle only (strictly NO cluster-wide get/list/watch on secrets so
+  # control-plane compromise cannot exfiltrate credentials from system namespaces).
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "delete"]
   # Required for multi-command exec, tar file sync, and granting `pods/log` get to per-tenant Roles.
   - apiGroups: [""]
     resources: ["pods/log", "pods/exec"]
