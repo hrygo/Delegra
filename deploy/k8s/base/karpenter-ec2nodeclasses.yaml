@@ -1,0 +1,147 @@
+# Karpenter v1 EC2NodeClasses paired with
+# `packages/plugins/sandbox-providers/kubernetes/manifests/karpenter-dual-nodepool-overprovisioning.yaml`.
+#
+# Replace `<CLUSTER_NAME>` in environment overlays (staging / prod) via Kustomize patches.
+---
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: expert-sandbox-arm64
+  labels:
+    paperclip.io/managed-by: paperclip-k8s-plugin
+spec:
+  amiFamily: AL2023
+  amiSelectorTerms:
+    - alias: al2023@latest
+  role: KarpenterNodeRole-<CLUSTER_NAME>
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: <CLUSTER_NAME>
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: <CLUSTER_NAME>
+  # Enforce IMDSv2 with hop limit 1 so pods cannot reach 169.254.169.254 even at the AWS host layer.
+  metadataOptions:
+    httpEndpoint: enabled
+    httpProtocolIPv6: disabled
+    httpPutResponseHopLimit: 1
+    httpTokens: required
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 120Gi
+        volumeType: gp3
+        iops: 4000
+        throughput: 250
+        encrypted: true
+        deleteOnTermination: true
+---
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: expert-sandbox-kata-fc-arm64
+  labels:
+    paperclip.io/managed-by: paperclip-k8s-plugin
+spec:
+  amiFamily: AL2023
+  amiSelectorTerms:
+    - alias: al2023@latest
+  role: KarpenterNodeRole-<CLUSTER_NAME>
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: <CLUSTER_NAME>
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: <CLUSTER_NAME>
+  metadataOptions:
+    httpEndpoint: enabled
+    httpProtocolIPv6: disabled
+    httpPutResponseHopLimit: 1
+    httpTokens: required
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 100Gi
+        volumeType: gp3
+        encrypted: true
+        deleteOnTermination: true
+    # Dedicated raw EBS volume for containerd devmapper thin-pool (base_image_size = "10GB").
+    - deviceName: /dev/xvdb
+      ebs:
+        volumeSize: 200Gi
+        volumeType: gp3
+        iops: 6000
+        throughput: 400
+        encrypted: true
+        deleteOnTermination: true
+  userData: |
+    MIME-Version: 1.0
+    Content-Type: multipart/mixed; boundary="BOUNDARY"
+
+    --BOUNDARY
+    Content-Type: text/x-shellscript; charset="us-ascii"
+
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    # Hard prerequisites for ARM64 Kata-FC microVMs:
+    # 1) 4K kernel page size, 2) Linux kernel >= 6.1, 3) bare-metal /dev/kvm
+    page_size="$(getconf PAGESIZE)"
+    if [[ "$page_size" -ne 4096 ]]; then
+      echo "FATAL: ARM64 Kata-FC requires 4K kernel page size, got ${page_size}" >&2
+      exit 1
+    fi
+    if [[ ! -c /dev/kvm ]]; then
+      echo "FATAL: /dev/kvm is missing on bare-metal Kata-FC node" >&2
+      exit 1
+    fi
+    kernel_major="$(uname -r | cut -d. -f1)"
+    kernel_minor="$(uname -r | cut -d. -f2)"
+    if [[ "$kernel_major" -lt 6 || ( "$kernel_major" -eq 6 && "$kernel_minor" -lt 1 ) ]]; then
+      echo "FATAL: Kata-FC requires Linux kernel >= 6.1, got $(uname -r)" >&2
+      exit 1
+    fi
+
+    # Install LVM thin-pool tooling if not pre-baked in a custom golden AMI.
+    if ! command -v pvcreate >/dev/null 2>&1 || ! command -v thin_check >/dev/null 2>&1; then
+      dnf install -y lvm2 device-mapper-persistent-data
+    fi
+
+    # Resolve the 200Gi secondary volume (NVMe on Nitro Graviton metal maps /dev/xvdb to /dev/nvme*n1).
+    DATA_DEV=""
+    if [[ -b /dev/xvdb ]]; then
+      DATA_DEV="/dev/xvdb"
+    else
+      DATA_DEV="$(lsblk -dpno NAME,SIZE,TYPE | awk '$3=="disk" && $2=="200G" {print $1; exit}')"
+    fi
+    if [[ -z "$DATA_DEV" || ! -b "$DATA_DEV" ]]; then
+      echo "FATAL: Could not locate 200Gi secondary EBS block device for devmapper thin-pool" >&2
+      exit 1
+    fi
+
+    # Initialize LVM thin-pool for containerd devmapper snapshotter.
+    if ! vgs kata_vg >/dev/null 2>&1; then
+      pvcreate "$DATA_DEV"
+      vgcreate kata_vg "$DATA_DEV"
+      lvcreate --wipesignatures y -n thinpool kata_vg -l 95%VG
+      lvcreate --wipesignatures y -n thinpoolmeta kata_vg -l 1%VG
+      lvconvert -y --zero n -c 512K --thinpool kata_vg/thinpool --poolmetadata kata_vg/thinpoolmeta
+    fi
+
+    # Write devmapper snapshotter drop-in before kubelet / kata-deploy registers the
+    # kata-fc runtime shim (`io.containerd.kata-fc.v2`), avoiding config overwrite races.
+    mkdir -p /etc/containerd/config.d
+    cat <<'TOML' > /etc/containerd/config.d/99-kata-devmapper.toml
+    [plugins."io.containerd.snapshotter.v1.devmapper"]
+      pool_name = "kata_vg-thinpool"
+      root_path = "/var/lib/containerd/devmapper"
+      base_image_size = "10GB"
+      discard_blocks = true
+    [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.kata-fc]
+      runtime_type = "io.containerd.kata-fc.v2"
+      snapshotter = "devmapper"
+      pod_annotations = ["io.katacontainers.*"]
+    TOML
+
+    systemctl restart containerd
+    --BOUNDARY--

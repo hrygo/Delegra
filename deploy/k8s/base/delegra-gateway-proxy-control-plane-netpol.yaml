@@ -1,0 +1,26 @@
+# Additive NetworkPolicy permitting `paperclip-server` in the `paperclip`
+# namespace to send `<100ms` push revocation requests (`POST /internal/revocations`)
+# to `delegra-gateway-proxy` on TCP 8443 without granting `paperclip-server` the
+# untrusted `paperclip.io/role: agent` label.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: delegra-gateway-proxy-control-plane-ingress
+  namespace: paperclip
+  labels:
+    app: delegra-gateway-proxy
+    paperclip.io/managed-by: paperclip-k8s-plugin
+spec:
+  podSelector:
+    matchLabels:
+      app: delegra-gateway-proxy
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: paperclip-server
+      ports:
+        - port: 8443
+          protocol: TCP

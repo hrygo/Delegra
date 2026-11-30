@@ -1,0 +1,214 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: paperclip-server-home
+  namespace: paperclip
+  labels:
+    app: paperclip-server
+    app.kubernetes.io/part-of: delegra-control-plane
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paperclip-server
+  namespace: paperclip
+  labels:
+    app: paperclip-server
+    app.kubernetes.io/name: paperclip-server
+    app.kubernetes.io/part-of: delegra-control-plane
+spec:
+  # Single controller instance per database/data-dir (doc/DELEGRA-OPERATIONS.md).
+  # Recreate guarantees the old controller releases leases and the RWO PVC before
+  # the replacement pod starts.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: paperclip-server
+  template:
+    metadata:
+      labels:
+        app: paperclip-server
+        app.kubernetes.io/name: paperclip-server
+        app.kubernetes.io/part-of: delegra-control-plane
+    spec:
+      serviceAccountName: paperclip-server
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: server
+          # Must be built with `--target cloud --build-arg CLOUD_BUNDLED_PLUGINS=kubernetes
+          # --build-arg PAPERCLIP_BUILD_COMMIT=<sha>` and pinned to an immutable @sha256 digest in overlays.
+          image: ghcr.io/hrygo/delegra-server:v2026.1129.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3100
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: paperclip-server-config
+            - secretRef:
+                name: paperclip-server-secrets
+          resources:
+            requests:
+              cpu: "1"
+              memory: "2Gi"
+            limits:
+              cpu: "4"
+              memory: "6Gi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: 3100
+            failureThreshold: 30
+            periodSeconds: 5
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3100
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 3100
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: paperclip-home
+              mountPath: /paperclip
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: paperclip-home
+          persistentVolumeClaim:
+            claimName: paperclip-server-home
+        - name: tmp
+          emptyDir:
+            sizeLimit: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: paperclip-server
+  namespace: paperclip
+  labels:
+    app: paperclip-server
+    app.kubernetes.io/part-of: delegra-control-plane
+spec:
+  selector:
+    app: paperclip-server
+  ports:
+    - name: http
+      port: 3100
+      targetPort: 3100
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: paperclip-server-netpol
+  namespace: paperclip
+  labels:
+    app: paperclip-server
+    app.kubernetes.io/part-of: delegra-control-plane
+spec:
+  podSelector:
+    matchLabels:
+      app: paperclip-server
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Allow delegra-gateway-proxy in the same namespace to call /internal/runner/v1/gateway-*
+    - from:
+        - podSelector:
+            matchLabels:
+              app: delegra-gateway-proxy
+      ports:
+        - port: 3100
+          protocol: TCP
+    # Allow managed agent sandboxes in tenant namespaces to call back on port 3100
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              paperclip.io/managed-by: paperclip-k8s-plugin
+          podSelector:
+            matchLabels:
+              paperclip.io/role: agent
+      ports:
+        - port: 3100
+          protocol: TCP
+    # Allow cluster ingress-nginx controller (matches standard K8s namespace metadata label + controller pod labels)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ingress-nginx
+              app.kubernetes.io/component: controller
+      ports:
+        - port: 3100
+          protocol: TCP
+  egress:
+    # DNS resolution
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # Push revocation calls to delegra-gateway-proxy
+    - to:
+        - podSelector:
+            matchLabels:
+              app: delegra-gateway-proxy
+      ports:
+        - port: 8443
+          protocol: TCP
+    # External HTTPS (Kubernetes API, S3, OAuth/IAM JWKS, upstream model/connector probes)
+    # and managed PostgreSQL (5432 / 6543), while blocking link-local / IMDS and loopback.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.0.0/16
+              - 127.0.0.0/8
+      ports:
+        - port: 443
+          protocol: TCP
+        - port: 6443
+          protocol: TCP
+        - port: 5432
+          protocol: TCP
+        - port: 6543
+          protocol: TCP

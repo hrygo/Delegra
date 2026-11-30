@@ -1,0 +1,76 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: paperclip-server
+  namespace: paperclip
+  labels:
+    app: paperclip-server
+    app.kubernetes.io/name: paperclip-server
+    app.kubernetes.io/part-of: delegra-control-plane
+  annotations:
+    # Override in environment overlay with the actual IRSA role ARN when using AWS S3 / Secrets Manager.
+    eks.amazonaws.com/role-arn: arn:aws:iam::<ACCOUNT_ID>:role/delegra-paperclip-server
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: paperclip-server-sandbox-orchestrator
+  labels:
+    app.kubernetes.io/name: paperclip-server
+    app.kubernetes.io/part-of: delegra-control-plane
+rules:
+  # Lazy per-company tenant namespace reconciliation (SSA) and sandbox Pod lifecycle.
+  - apiGroups: [""]
+    resources:
+      - namespaces
+      - serviceaccounts
+      - resourcequotas
+      - limitranges
+      - pods
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Per-run Secret lifecycle only (strictly NO cluster-wide get/list/watch on secrets so
+  # control-plane compromise cannot exfiltrate credentials from system namespaces).
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "delete"]
+  # Required for multi-command exec, tar file sync, and granting `pods/log` get to per-tenant Roles.
+  - apiGroups: [""]
+    resources: ["pods/log", "pods/exec"]
+    verbs: ["get", "create"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings"]
+    verbs: ["get", "list", "create", "update", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "list", "create", "update", "patch", "delete"]
+  - apiGroups: ["cilium.io"]
+    resources: ["ciliumnetworkpolicies"]
+    verbs: ["get", "list", "create", "update", "patch", "delete"]
+  # Fallback batch/v1 Job backend.
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  # kubernetes-sigs/agent-sandbox Sandbox CR backend (v1alpha1 & v1beta1).
+  - apiGroups: ["agents.x-k8s.io"]
+    resources: ["sandboxes"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Declarative v1beta1 SandboxClaim / SandboxTemplate / SandboxWarmPool orchestration.
+  - apiGroups: ["extensions.agents.x-k8s.io"]
+    resources: ["sandboxclaims", "sandboxtemplates", "sandboxwarmpools"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: paperclip-server-sandbox-orchestrator
+  labels:
+    app.kubernetes.io/name: paperclip-server
+    app.kubernetes.io/part-of: delegra-control-plane
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: paperclip-server-sandbox-orchestrator
+subjects:
+  - kind: ServiceAccount
+    name: paperclip-server
+    namespace: paperclip

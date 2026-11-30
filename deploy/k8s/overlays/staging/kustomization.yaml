@@ -1,0 +1,117 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+  - external-secrets.yaml
+
+# Pin every runtime image to immutable @sha256 digests from the release receipt
+# (`expert-images-release.json` and the server/proxy CI build receipts) before applying.
+images:
+  - name: ghcr.io/hrygo/delegra-server
+    newTag: v2026.1129.0
+    # digest: sha256:<PINNED_SERVER_DIGEST>
+  - name: ghcr.io/hrygo/delegra-gateway-proxy
+    newTag: v0.2.0
+    # digest: sha256:<PINNED_PROXY_DIGEST>
+  - name: ghcr.io/hrygo/delegra/codex-min
+    newTag: v1.0.0
+    # digest: sha256:<PINNED_CODEX_MIN_DIGEST>
+  - name: ghcr.io/hrygo/delegra/codex-node
+    newTag: v1.0.0
+    # digest: sha256:<PINNED_CODEX_NODE_DIGEST>
+  - name: ghcr.io/hrygo/delegra/codex-java-21
+    newTag: v1.0.0
+    # digest: sha256:<PINNED_CODEX_JAVA21_DIGEST>
+
+configMapGenerator:
+  - name: paperclip-server-config
+    namespace: paperclip
+    behavior: merge
+    literals:
+      - PAPERCLIP_API_URL=https://<DELEGRA_STAGING_DOMAIN>
+      - PAPERCLIP_PUBLIC_URL=https://<DELEGRA_STAGING_DOMAIN>
+      - PAPERCLIP_RUNNER_PUBLIC_URL=wss://<DELEGRA_STAGING_DOMAIN>
+      - DATABASE_APPLICATION_NAME=delegra-control-plane-staging
+
+patches:
+  - target:
+      kind: ServiceAccount
+      name: paperclip-server
+      namespace: paperclip
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/eks.amazonaws.com~1role-arn
+        value: "arn:aws:iam::<STAGING_AWS_ACCOUNT_ID>:role/delegra-paperclip-server-staging"
+  - target:
+      kind: Ingress
+      name: paperclip-server
+      namespace: paperclip
+    patch: |-
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: "<DELEGRA_STAGING_DOMAIN>"
+      - op: replace
+        path: /spec/rules/0/host
+        value: "<DELEGRA_STAGING_DOMAIN>"
+  - target:
+      kind: Deployment
+      name: delegra-gateway-proxy
+      namespace: paperclip
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: delegra-gateway-proxy
+      namespace: paperclip
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 2
+      - op: replace
+        path: /spec/maxReplicas
+        value: 6
+  - target:
+      kind: PodDisruptionBudget
+      name: delegra-gateway-proxy
+      namespace: paperclip
+    patch: |-
+      - op: replace
+        path: /spec/minAvailable
+        value: 1
+  - target:
+      kind: Deployment
+      name: paperclip-arm64-overprovisioning
+      namespace: paperclip
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+  - target:
+      kind: EC2NodeClass
+      name: expert-sandbox-arm64
+    patch: |-
+      - op: replace
+        path: /spec/role
+        value: "KarpenterNodeRole-delegra-staging"
+      - op: replace
+        path: /spec/subnetSelectorTerms/0/tags/karpenter.sh~1discovery
+        value: "delegra-staging"
+      - op: replace
+        path: /spec/securityGroupSelectorTerms/0/tags/karpenter.sh~1discovery
+        value: "delegra-staging"
+  - target:
+      kind: EC2NodeClass
+      name: expert-sandbox-kata-fc-arm64
+    patch: |-
+      - op: replace
+        path: /spec/role
+        value: "KarpenterNodeRole-delegra-staging"
+      - op: replace
+        path: /spec/subnetSelectorTerms/0/tags/karpenter.sh~1discovery
+        value: "delegra-staging"
+      - op: replace
+        path: /spec/securityGroupSelectorTerms/0/tags/karpenter.sh~1discovery
+        value: "delegra-staging"

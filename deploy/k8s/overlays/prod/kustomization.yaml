@@ -1,0 +1,83 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+  - external-secrets.yaml
+
+# Replace placeholder digests with attested @sha256 digests from
+# `expert-images-release.json` and the signed server/proxy release receipts
+# before deploying to production. Floating tags are forbidden in production.
+images:
+  - name: ghcr.io/hrygo/delegra-server
+    newTag: v2026.1129.0
+    # digest: sha256:<PINNED_SERVER_DIGEST>
+  - name: ghcr.io/hrygo/delegra-gateway-proxy
+    newTag: v0.2.0
+    # digest: sha256:<PINNED_PROXY_DIGEST>
+  - name: ghcr.io/hrygo/delegra/codex-min
+    newTag: v1.0.0
+    # digest: sha256:<PINNED_CODEX_MIN_DIGEST>
+  - name: ghcr.io/hrygo/delegra/codex-node
+    newTag: v1.0.0
+    # digest: sha256:<PINNED_CODEX_NODE_DIGEST>
+  - name: ghcr.io/hrygo/delegra/codex-java-21
+    newTag: v1.0.0
+    # digest: sha256:<PINNED_CODEX_JAVA21_DIGEST>
+
+configMapGenerator:
+  - name: paperclip-server-config
+    namespace: paperclip
+    behavior: merge
+    literals:
+      - PAPERCLIP_API_URL=https://<DELEGRA_PROD_DOMAIN>
+      - PAPERCLIP_PUBLIC_URL=https://<DELEGRA_PROD_DOMAIN>
+      - PAPERCLIP_RUNNER_PUBLIC_URL=wss://<DELEGRA_PROD_DOMAIN>
+      - DATABASE_APPLICATION_NAME=delegra-control-plane-prod
+
+patches:
+  - target:
+      kind: ServiceAccount
+      name: paperclip-server
+      namespace: paperclip
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/eks.amazonaws.com~1role-arn
+        value: "arn:aws:iam::<PROD_AWS_ACCOUNT_ID>:role/delegra-paperclip-server-prod"
+  - target:
+      kind: Ingress
+      name: paperclip-server
+      namespace: paperclip
+    patch: |-
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: "<DELEGRA_PROD_DOMAIN>"
+      - op: replace
+        path: /spec/rules/0/host
+        value: "<DELEGRA_PROD_DOMAIN>"
+  - target:
+      kind: EC2NodeClass
+      name: expert-sandbox-arm64
+    patch: |-
+      - op: replace
+        path: /spec/role
+        value: "KarpenterNodeRole-delegra-prod"
+      - op: replace
+        path: /spec/subnetSelectorTerms/0/tags/karpenter.sh~1discovery
+        value: "delegra-prod"
+      - op: replace
+        path: /spec/securityGroupSelectorTerms/0/tags/karpenter.sh~1discovery
+        value: "delegra-prod"
+  - target:
+      kind: EC2NodeClass
+      name: expert-sandbox-kata-fc-arm64
+    patch: |-
+      - op: replace
+        path: /spec/role
+        value: "KarpenterNodeRole-delegra-prod"
+      - op: replace
+        path: /spec/subnetSelectorTerms/0/tags/karpenter.sh~1discovery
+        value: "delegra-prod"
+      - op: replace
+        path: /spec/securityGroupSelectorTerms/0/tags/karpenter.sh~1discovery
+        value: "delegra-prod"

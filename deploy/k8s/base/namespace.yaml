@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: paperclip
+  labels:
+    app.kubernetes.io/part-of: delegra-control-plane
+    paperclip.io/managed-by: paperclip-k8s-plugin
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
