@@ -50,4 +50,4 @@ configMapGenerator:
       - PAPERCLIP_K8S_BACKEND=sandbox-cr
       - PAPERCLIP_K8S_EGRESS_MODE=cilium
       - PAPERCLIP_K8S_NAMESPACE_PREFIX=paperclip-
-      - DELEGRA_GATEWAY_PROXY_URL=http://delegra-gateway-proxy.paperclip.svc:8443
+      - DELEGRA_GATEWAY_PROXY_URL=http://delegra-gateway-proxy-headless.paperclip.svc:8443
