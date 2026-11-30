@@ -6,7 +6,8 @@
 > **目标发布版本**：`<RELEASE_VERSION>`（构建与清单示例统一使用变量占位，禁止直接沿用硬编码版本号）  
 > **最后更新**：2026-11-30  
 > **清单位置**：[`deploy/k8s/`](../deploy/k8s/)（Kustomize Base + `staging` / `prod` Overlays）  
-> **关联验收**：[`packages/plugins/sandbox-providers/kubernetes/E2E-CLUSTER-ACCEPTANCE.md`](../packages/plugins/sandbox-providers/kubernetes/E2E-CLUSTER-ACCEPTANCE.md) · [`scripts/verify-k8s-scheduling-e2e.sh`](../scripts/verify-k8s-scheduling-e2e.sh)
+> **关联验收**：[`packages/plugins/sandbox-providers/kubernetes/E2E-CLUSTER-ACCEPTANCE.md`](../packages/plugins/sandbox-providers/kubernetes/E2E-CLUSTER-ACCEPTANCE.md) · [`scripts/verify-k8s-scheduling-e2e.sh`](../scripts/verify-k8s-scheduling-e2e.sh)  
+> **关联 PR**：[#111](https://github.com/hrygo/Delegra/pull/111)
 
 > **命名约定说明**：Delegra 基于上游 Paperclip 维护，控制面服务、命名空间、环境变量与配额沿用 `paperclip-*` / `PAPERCLIP_*` 命名；Delegra 自研扩展（零信任 AI 网关代理、ARM64 专家镜像、部署清单）使用 `delegra-*` / `DELEGRA_*` 命名。文中术语遵循 RFC 2119 规范：**必须**（强制要求）、**禁止**（硬性红线）、**应当**（强烈建议）。
 
