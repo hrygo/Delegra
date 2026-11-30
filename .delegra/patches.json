@@ -980,6 +980,19 @@
       "verifiedAt": "2026-11-30",
       "retireWhen": "An accepted upstream release provides equivalent production Kustomize manifests for paperclip-server, Karpenter dual ARM64 EC2NodeClasses, and zero-trust gateway proxy orchestration.",
       "notes": "Refs hrygo/heluo-forge#420. Adds production Kustomize base and staging/prod overlays under deploy/k8s/ (paperclip-server Deployment/Service/PVC/Ingress/DB-migrate Job, least-privilege ClusterRole without cluster-wide secret reads plus ValidatingAdmissionPolicy guardrail, delegra-gateway-proxy Headless Service and control-plane ingress NetworkPolicy, Karpenter v1 dual ARM64 EC2NodeClasses including Kata-FC devmapper bootstrap, SandboxTemplate CRD image transformer configuration, and ExternalSecret templates) plus doc/DELEGRA-K8S-PRODUCTION-DEPLOYMENT.md, hardened through full EGM review Stages 5-8."
+    },
+    {
+      "id": "delegra-k8s-gateway-revocation-dns-fanout",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "c13ef5107f4f394bd89e41a85fac96323cf292fa"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-30",
+      "verifiedAt": "2026-11-30",
+      "retireWhen": "An accepted upstream release provides dynamic DNS A/AAAA multi-replica revocation fan-out (or shared revocation bus) for delegra-gateway-proxy.",
+      "notes": "Closes Gate G-1 from PR #111 (Refs hrygo/Delegra#73, hrygo/heluo-forge#420). Adds per-publish DNS A/AAAA replica expansion in server/src/services/native-runtime/expert-gateway-revocation-bridge.ts so HTTP revocations fan out concurrently to every ready delegra-gateway-proxy Pod IP behind delegra-gateway-proxy-headless (preserving Host headers, HTTPS SANs, literal IPs, and graceful DNS fallback), updates deploy/k8s/base/kustomization.yaml to target delegra-gateway-proxy-headless.paperclip.svc:8443, marks Gate G-1 closed in doc/DELEGRA-K8S-PRODUCTION-DEPLOYMENT.md, and adds unit test coverage."
     }
   ]
 }
