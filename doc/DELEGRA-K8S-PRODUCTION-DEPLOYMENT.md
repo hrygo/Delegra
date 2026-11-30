@@ -119,7 +119,7 @@ docker buildx imagetools inspect "ghcr.io/hrygo/delegra-server:${RELEASE_VERSION
 
 以下 3 项为**上线前强制阻塞门禁**，未闭环前**禁止**放行生产流量：
 
-- [ ] **门禁 G-1（多副本代理撤销广播代码阻塞）**：当前 [`server/src/services/native-runtime/expert-gateway-revocation-bridge.ts`](../server/src/services/native-runtime/expert-gateway-revocation-bridge.ts) 仅读取静态 `DELEGRA_GATEWAY_PROXY_URL(S)`，**尚不具备**针对 `delegra-gateway-proxy-headless` 的 DNS A 记录全副本扇出能力。在补齐 DNS/EndpointSlice 扇出或切换为 PostgreSQL `LISTEN/NOTIFY` 撤销总线前，**必须**在生产 overlay 中临时将 `delegra-gateway-proxy` 副本锁定为 `1`（并相应调整 PDB）或显式配置静态代理实例列表，否则 HPA 多副本下将发生静默漏吊销。
+- [x] **门禁 G-1（多副本代理撤销广播代码阻塞 — 已闭环）**：[`server/src/services/native-runtime/expert-gateway-revocation-bridge.ts`](../server/src/services/native-runtime/expert-gateway-revocation-bridge.ts) 已补齐对 HTTP 代理地址的逐次 DNS A/AAAA 全副本解析与并发扇出能力（支持 IPv4/IPv6、自动去重、保留原 `Host` 头、HTTPS 与字面量 IP 透传、DNS 异常优雅回退，并支持通过 `DELEGRA_GATEWAY_PROXY_DNS_FANOUT=false` 关闭），[`deploy/k8s/base/kustomization.yaml`](../deploy/k8s/base/kustomization.yaml) 已默认指向 `delegra-gateway-proxy-headless.paperclip.svc:8443`，可在 HPA 多副本（3–20）下实现全副本 `<100ms` 撤销广播。
 - [ ] **门禁 G-2（跨命名空间 `warmPoolRef` 实测确认）**：[`packages/plugins/sandbox-providers/kubernetes/manifests/warm-pool-v1beta1.yaml`](../packages/plugins/sandbox-providers/kubernetes/manifests/warm-pool-v1beta1.yaml) 默认位于 `paperclip` 命名空间，而租户 `SandboxClaim` 位于 `paperclip-{companySlug}`。上线前**必须**在目标集群执行 `kubectl explain sandboxclaim.spec.warmPoolRef` 并运行 `--run-claim-smoke` 实测验证；若目标 `agent-sandbox` 版本不支持跨命名空间引用，**必须**改为在活跃租户命名空间内独立实例化 `SandboxWarmPool`（或设立专用数据面命名空间）。
 - [ ] **门禁 G-3（代码偏差配置对齐确认）**：确认生产环境配置已显式覆写 `capacityAdmission.quotaName: "paperclip-quota"`、`expertZeroTrust.gatewayProxyPort: 8443` 及 `egressMode: cilium`（标准 `NetworkPolicy` 模式未放行代理 `8443` 且配置 FQDN 无 CIDR 时回退公网 80/443，生产**禁止**使用）。
 
@@ -145,7 +145,7 @@ kubectl apply --dry-run=server -f delegra-prod-rendered.yaml
 - **生产主路径（Argo CD GitOps，推荐）**：通过 `argocd app diff` 与 `argocd app sync` 发布。Argo CD 会先触发 [`paperclip-db-migrate`](../deploy/k8s/base/paperclip-db-migrate-job.yaml)（`PreSync` Hook，`BeforeHookCreation` 自动重建 Job），待迁移完成后再同步主工作负载。
 - **应急/首次引导路径（手工 `kubectl`）**：原生 `kubectl apply` 会忽略 Argo CD Hook 且 `Job.spec.template` 不可变，**必须**先清理旧迁移 Job（`kubectl delete job paperclip-db-migrate -n paperclip --ignore-not-found`）、单独应用并等待迁移 Job `Complete`，再应用主清单（禁止一次性 `kubectl apply` 并发下发迁移 Job 与新版 Deployment）。
 - **Ingress 前置注意**：[`paperclip-server-ingress.yaml`](../deploy/k8s/base/paperclip-server-ingress.yaml) 通过 `server-snippet` 拦截 `/internal/`，目标集群的 `ingress-nginx` 需开启 `allow-snippet-annotations`（若安全基线禁用 snippet，应改为独立内部监听端口或显式路径策略隔离）。
-- **门禁 G-1 降级说明**：若按第 7 节门禁 G-1 将 `delegra-gateway-proxy` 临时锁定为 `replicas: 1`，其更新策略应同步设为 `Recreate`（避免 `RollingUpdate` 产生短暂 2 副本窗口）。
+- **门禁 G-1 降级说明**：若在特殊环境下通过 `DELEGRA_GATEWAY_PROXY_DNS_FANOUT=false` 禁用 DNS 扇出并将 `delegra-gateway-proxy` 临时锁定为 `replicas: 1`，其更新策略应同步设为 `Recreate`（避免 `RollingUpdate` 产生短暂 2 副本窗口）。
 
 ### 8.4 冒烟验收
 
