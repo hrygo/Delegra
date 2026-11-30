@@ -274,7 +274,7 @@ export function evaluateCapacityAdmission(
 export async function readTenantQuotaWatermark(
   clients: KubeClients,
   namespace: string,
-  quotaName = "paperclip-tenant-quota",
+  quotaName = "paperclip-quota",
 ): Promise<QuotaWatermarkSnapshot | null> {
   try {
     const quota = (await clients.core.readNamespacedResourceQuota({

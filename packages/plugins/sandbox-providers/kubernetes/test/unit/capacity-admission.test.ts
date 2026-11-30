@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   buildWarmPoolSubQuota,
   evaluateCapacityAdmission,
@@ -9,9 +9,11 @@ import {
   PRIORITY_CLASS_BATCH,
   PRIORITY_CLASS_INTERACTIVE,
   PriorityBackpressureQueue,
+  readTenantQuotaWatermark,
   resolveSensitiveIsolationPolicy,
   TENANT_QUOTA_TIERS,
 } from "../../src/capacity-admission.js";
+import { parseKubernetesProviderConfig } from "../../src/types.js";
 
 describe("K8s quantity parsing & tenant quota sub-allocation", () => {
   it("parses CPU millicores and memory bytes accurately", () => {
@@ -162,5 +164,38 @@ describe("PriorityBackpressureQueue", () => {
     expect(snap.admissionRejects).toBe(1);
     expect(snap.pendingPeak).toBe(7);
     expect(snap.waitMsByProfile.light).toEqual({ count: 1, p50Ms: 1000, p95Ms: 1000 });
+  });
+});
+
+describe("production manifest default alignment (Gate G-3)", () => {
+  it("defaults readTenantQuotaWatermark quotaName to paperclip-quota", async () => {
+    const readNamespacedResourceQuota = vi.fn().mockResolvedValue({
+      status: {
+        hard: { pods: "10" },
+        used: { pods: "1" },
+      },
+    });
+    const watermark = await readTenantQuotaWatermark(
+      { core: { readNamespacedResourceQuota } } as never,
+      "paperclip-acme",
+    );
+    expect(readNamespacedResourceQuota).toHaveBeenCalledWith({
+      namespace: "paperclip-acme",
+      name: "paperclip-quota",
+    });
+    expect(watermark).toEqual({
+      hard: { pods: "10" },
+      used: { pods: "1" },
+    });
+  });
+
+  it("defaults expertZeroTrust.gatewayProxyPort to 8443 and capacityAdmission.quotaName to paperclip-quota", () => {
+    const parsed = parseKubernetesProviderConfig({
+      inCluster: true,
+      expertZeroTrust: { enabled: true },
+      capacityAdmission: { enabled: true },
+    });
+    expect(parsed.expertZeroTrust?.gatewayProxyPort).toBe(8443);
+    expect(parsed.capacityAdmission?.quotaName).toBe("paperclip-quota");
   });
 });

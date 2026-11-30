@@ -51,7 +51,7 @@ export const kubernetesProviderConfigSchema = z
         enabled: z.boolean().default(false),
         gatewayProxyUrl: z.string().url().optional(),
         gatewayProxyNamespace: z.string().min(1).default("paperclip"),
-        gatewayProxyPort: z.number().int().positive().default(8080),
+        gatewayProxyPort: z.number().int().positive().default(8443),
         leaseTokenPath: z.string().min(1).default("/run/delegra-auth/lease-token"),
       })
       .optional(),
