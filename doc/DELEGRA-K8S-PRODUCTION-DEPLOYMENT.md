@@ -7,7 +7,7 @@
 > **最后更新**：2026-11-30  
 > **清单位置**：[`deploy/k8s/`](../deploy/k8s/)（Kustomize Base + `staging` / `prod` Overlays）  
 > **关联验收**：[`packages/plugins/sandbox-providers/kubernetes/E2E-CLUSTER-ACCEPTANCE.md`](../packages/plugins/sandbox-providers/kubernetes/E2E-CLUSTER-ACCEPTANCE.md) · [`scripts/verify-k8s-scheduling-e2e.sh`](../scripts/verify-k8s-scheduling-e2e.sh)  
-> **关联 PR**：[#111](https://github.com/hrygo/Delegra/pull/111)
+> **关联 PR**：[#111](https://github.com/hrygo/Delegra/pull/111) · [#112](https://github.com/hrygo/Delegra/pull/112)
 
 > **命名约定说明**：Delegra 基于上游 Paperclip 维护，控制面服务、命名空间、环境变量与配额沿用 `paperclip-*` / `PAPERCLIP_*` 命名；Delegra 自研扩展（零信任 AI 网关代理、ARM64 专家镜像、部署清单）使用 `delegra-*` / `DELEGRA_*` 命名。文中术语遵循 RFC 2119 规范：**必须**（强制要求）、**禁止**（硬性红线）、**应当**（强烈建议）。
 
@@ -96,9 +96,9 @@ docker buildx imagetools inspect "ghcr.io/hrygo/delegra-server:${RELEASE_VERSION
 | 配置项 | 默认值 / 现状 | 生产必须值 | 配置注入位置 |
 | :--- | :--- | :--- | :--- |
 | `DATABASE_PREPARED_STATEMENTS` | 未设 | 经事务级连接池时设为 `false` | `overlays/prod/kustomization.yaml`（`configMapGenerator` merge） |
-| `expertZeroTrust.gatewayProxyPort` | `8080`（[`types.ts`](../packages/plugins/sandbox-providers/kubernetes/src/types.ts)） | `8443` | 控制面 Kubernetes 执行环境配置（Instance/Company Environment JSON） |
+| `expertZeroTrust.gatewayProxyPort` | `8443`（已与 [`types.ts`](../packages/plugins/sandbox-providers/kubernetes/src/types.ts) 默认值对齐） | `8443` | 控制面 Kubernetes 执行环境配置（Instance/Company Environment JSON） |
 | `expertZeroTrust.gatewayProxyUrl` | 无 | `http://delegra-gateway-proxy.paperclip.svc:8443`（仅代理端启用 L7 TLS 时改 `https://`） | 控制面 Kubernetes 执行环境配置 |
-| `capacityAdmission.quotaName` | `paperclip-tenant-quota`（代码偏差） | `paperclip-quota` | 控制面 Kubernetes 执行环境配置 |
+| `capacityAdmission.quotaName` | `paperclip-quota`（已与 [`capacity-admission.ts`](../packages/plugins/sandbox-providers/kubernetes/src/capacity-admission.ts) 默认值对齐） | `paperclip-quota` | 控制面 Kubernetes 执行环境配置 |
 
 ### 5.3 ExternalSecret 密钥契约（[`deploy/k8s/overlays/prod/external-secrets.yaml`](../deploy/k8s/overlays/prod/external-secrets.yaml)）
 
@@ -121,7 +121,7 @@ docker buildx imagetools inspect "ghcr.io/hrygo/delegra-server:${RELEASE_VERSION
 
 - [x] **门禁 G-1（多副本代理撤销广播代码阻塞 — 已闭环）**：[`server/src/services/native-runtime/expert-gateway-revocation-bridge.ts`](../server/src/services/native-runtime/expert-gateway-revocation-bridge.ts) 已补齐对 HTTP 代理地址的逐次 DNS A/AAAA 全副本解析与并发扇出能力（支持 IPv4/IPv6、自动去重、保留原 `Host` 头、HTTPS 与字面量 IP 透传、DNS 异常优雅回退，并支持通过 `DELEGRA_GATEWAY_PROXY_DNS_FANOUT=false` 关闭），[`deploy/k8s/base/kustomization.yaml`](../deploy/k8s/base/kustomization.yaml) 已默认指向 `delegra-gateway-proxy-headless.paperclip.svc:8443`，可在 HPA 多副本（3–20）下实现全副本 `<100ms` 撤销广播。
 - [ ] **门禁 G-2（跨命名空间 `warmPoolRef` 实测确认）**：[`packages/plugins/sandbox-providers/kubernetes/manifests/warm-pool-v1beta1.yaml`](../packages/plugins/sandbox-providers/kubernetes/manifests/warm-pool-v1beta1.yaml) 默认位于 `paperclip` 命名空间，而租户 `SandboxClaim` 位于 `paperclip-{companySlug}`。上线前**必须**在目标集群执行 `kubectl explain sandboxclaim.spec.warmPoolRef` 并运行 `--run-claim-smoke` 实测验证；若目标 `agent-sandbox` 版本不支持跨命名空间引用，**必须**改为在活跃租户命名空间内独立实例化 `SandboxWarmPool`（或设立专用数据面命名空间）。
-- [ ] **门禁 G-3（代码偏差配置对齐确认）**：确认生产环境配置已显式覆写 `capacityAdmission.quotaName: "paperclip-quota"`、`expertZeroTrust.gatewayProxyPort: 8443` 及 `egressMode: cilium`（标准 `NetworkPolicy` 模式未放行代理 `8443` 且配置 FQDN 无 CIDR 时回退公网 80/443，生产**禁止**使用）。
+- [x] **门禁 G-3（代码偏差配置对齐 — 代码默认值已闭环）**：[`types.ts`](../packages/plugins/sandbox-providers/kubernetes/src/types.ts) 的 `expertZeroTrust.gatewayProxyPort` 默认值已对齐为 `8443`，[`capacity-admission.ts`](../packages/plugins/sandbox-providers/kubernetes/src/capacity-admission.ts) 的 `readTenantQuotaWatermark` 默认 `quotaName` 已对齐为 `paperclip-quota`，且 [`deploy/k8s/base/kustomization.yaml`](../deploy/k8s/base/kustomization.yaml) 已固化 `PAPERCLIP_K8S_EGRESS_MODE=cilium`（上线时仅需确认实例执行环境 JSON 中已启用 `egressMode: cilium` 与 `gatewayProxyUrl`）。
 
 ## 8. 渲染验证与上线步骤
 
