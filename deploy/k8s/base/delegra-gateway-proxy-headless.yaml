@@ -1,0 +1,23 @@
+# Headless Service for `delegra-gateway-proxy` enabling the control plane to
+# discover all proxy Pod IPs and broadcast `<100ms` push revocations across
+# every HPA replica (3-20 pods).
+apiVersion: v1
+kind: Service
+metadata:
+  name: delegra-gateway-proxy-headless
+  namespace: paperclip
+  labels:
+    app: delegra-gateway-proxy
+    paperclip.io/managed-by: paperclip-k8s-plugin
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: false
+  selector:
+    app: delegra-gateway-proxy
+  ports:
+    # Plaintext HTTP on port 8443 by default (matches DELEGRA_GATEWAY_PROXY_URL).
+    # Rename to `https` once in-cluster TLS termination is enabled on delegra-gateway-proxy.
+    - name: http
+      port: 8443
+      targetPort: 8443
+      protocol: TCP

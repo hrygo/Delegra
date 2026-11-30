@@ -1,0 +1,50 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Base production composition uniting:
+# 1. Delegra control plane (`paperclip-server` Deployment, Service, PVC, RBAC, ConfigMap, NetworkPolicy)
+# 2. Cluster-level zero-trust AI gateway proxy (`delegra-gateway-proxy` + Headless Service)
+# 3. Karpenter v1 dual ARM64 NodePools + EC2NodeClasses + Overprovisioning
+# 4. v1beta1 SandboxTemplate / SandboxWarmPool + KEDA tidal ScaledObject
+# 5. PriorityClasses + ARM64 image prepuller DaemonSet
+#
+# Note: `operator-prerequisites.yaml` is intentionally omitted because it is a
+# comment-only documentation file (Kustomize rejects empty YAML documents).
+# Because the plugin manifests live under `packages/plugins/sandbox-providers/kubernetes/manifests/`,
+# build with `--load-restrictor=LoadRestrictionsNone` (or enable `loadRestrictions: LoadRestrictionsNone`
+# in Argo CD / Flux) so both directories stay single-sourced without drift.
+resources:
+  - namespace.yaml
+  - paperclip-server-rbac.yaml
+  - paperclip-server-deployment.yaml
+  - delegra-gateway-proxy-headless.yaml
+  - delegra-gateway-proxy-control-plane-netpol.yaml
+  - karpenter-ec2nodeclasses.yaml
+  - ../../../packages/plugins/sandbox-providers/kubernetes/manifests/priority-classes.yaml
+  - ../../../packages/plugins/sandbox-providers/kubernetes/manifests/delegra-gateway-proxy.yaml
+  - ../../../packages/plugins/sandbox-providers/kubernetes/manifests/arm64-image-prepuller-daemonset.yaml
+  - ../../../packages/plugins/sandbox-providers/kubernetes/manifests/warm-pool-v1beta1.yaml
+  - ../../../packages/plugins/sandbox-providers/kubernetes/manifests/karpenter-dual-nodepool-overprovisioning.yaml
+
+configurations:
+  - configurations/sandbox-template-images.yaml
+
+configMapGenerator:
+  - name: paperclip-server-config
+    namespace: paperclip
+    literals:
+      - PAPERCLIP_API_URL=https://<DELEGRA_DOMAIN>
+      - PAPERCLIP_PUBLIC_URL=https://<DELEGRA_DOMAIN>
+      - PAPERCLIP_RUNNER_PUBLIC_URL=wss://<DELEGRA_DOMAIN>
+      - DATABASE_APPLICATION_NAME=delegra-control-plane
+      - DATABASE_POOL_MAX=20
+      - DATABASE_IDLE_TIMEOUT_SECONDS=60
+      - HEARTBEAT_SCHEDULER_ENABLED=true
+      - PAPERCLIP_MIGRATION_AUTO_APPLY=false
+      - PAPERCLIP_DEPLOYMENT_EXPOSURE=public
+      - PAPERCLIP_EXECUTION_MODE=kubernetes
+      - PAPERCLIP_K8S_IN_CLUSTER=true
+      - PAPERCLIP_K8S_BACKEND=sandbox-cr
+      - PAPERCLIP_K8S_EGRESS_MODE=cilium
+      - PAPERCLIP_K8S_NAMESPACE_PREFIX=paperclip-
+      - DELEGRA_GATEWAY_PROXY_URL=http://delegra-gateway-proxy.paperclip.svc:8443

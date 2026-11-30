@@ -1,0 +1,7 @@
+# Kustomize image transformer configuration enabling `images:` in overlays to
+# rewrite `spec.podTemplate.spec.containers[].image` inside the custom
+# `extensions.agents.x-k8s.io/v1beta1` `SandboxTemplate` CRD (`warm-pool-v1beta1.yaml`).
+images:
+  - path: spec/podTemplate/spec/containers/image
+    kind: SandboxTemplate
+    group: extensions.agents.x-k8s.io
