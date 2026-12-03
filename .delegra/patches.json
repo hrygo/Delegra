@@ -1009,6 +1009,20 @@
       "verifiedAt": "2026-11-30",
       "retireWhen": "An accepted upstream release aligns expertZeroTrust.gatewayProxyPort default to 8443 and readTenantQuotaWatermark default quotaName to paperclip-quota.",
       "notes": "Closes Gate G-3 code-default drift from PR #111 (Refs hrygo/Delegra#73, hrygo/Delegra#76, hrygo/heluo-forge#420). Aligns expertZeroTrust.gatewayProxyPort default in types.ts from 8080 to 8443 and readTenantQuotaWatermark default quotaName in capacity-admission.ts from paperclip-tenant-quota to paperclip-quota, updates doc/DELEGRA-K8S-PRODUCTION-DEPLOYMENT.md, and adds regression unit tests."
+    },
+    {
+      "id": "native-runner-shard-verification",
+      "kind": "upstream-backport",
+      "status": "active",
+      "upstreamPr": "paperclipai/paperclip#22974",
+      "commits": [
+        "bbe4911e11315e63749b2b8c6653b9eb88d0766c"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-17",
+      "verifiedAt": "2026-12-03",
+      "retireWhen": "The accepted stable base uses the same native Runner shard selection during execution and dry-run verification.",
+      "notes": "Backports the shard selection and partition test from upstream 331e1a9fd3891b5be21d6bb1cd7edab58cd29fce. The v2026.1202.0 runner already supports sharding in release verification."
     }
   ],
   "previousStableBases": [
