@@ -136,6 +136,7 @@ test("recognizes release-only history behind an earlier accepted stable tag", (t
   f.git("checkout", "--detach", "-q", f.stable);
   const old = f.commit("old-release.txt", "Published release work\n");
   f.git("tag", "v2026.1117.0", old);
+  f.git("update-ref", "refs/remotes/upstream/tags/v2026.1117.0", old);
   f.git("checkout", "--detach", "-q", f.canary);
   const accepted = f.commit("new-release.txt", "Published newer release work\n");
   f.git("tag", "v2026.1202.0", accepted);
@@ -149,6 +150,8 @@ test("recognizes release-only history behind an earlier accepted stable tag", (t
   assert.equal(valid.status, 0, valid.stderr);
   assert.match(valid.stdout, /previous stable base: v2026\.1117\.0/);
 
+  f.git("tag", "v2026.1118.0", f.fork);
+  f.registry.previousStableBases[0].ref = "v2026.1118.0";
   f.registry.previousStableBases[0].commit = f.fork;
   const invalid = f.check();
   assert.notEqual(invalid.status, 0);

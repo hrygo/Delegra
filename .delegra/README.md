@@ -8,6 +8,7 @@ The branch and release procedure is documented in
 the inventory before opening an upgrade or release pull request:
 
 ```sh
+git fetch --tags upstream master:refs/remotes/upstream/master 'refs/tags/v*:refs/remotes/upstream/tags/v*'
 node scripts/check-delegra-branch-policy.mjs
 ```
 

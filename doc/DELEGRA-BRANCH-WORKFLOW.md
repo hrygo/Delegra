@@ -233,7 +233,8 @@ Before opening the upgrade PR:
    Mark absorbed patches `absorbed`; do not keep maintaining a duplicate
    implementation. Do not rewrite `deploy` merely to erase absorbed historical
    commits.
-3. Run `node scripts/check-delegra-branch-policy.mjs`.
+3. Fetch the upstream stable tag refs and run the
+   [branch-policy check](../.delegra/README.md).
 4. Run the repository checks required by `AGENTS.md`:
    `pnpm -r typecheck`, `pnpm test:run`, and `pnpm build`.
 5. Run the pilot acceptance procedure in

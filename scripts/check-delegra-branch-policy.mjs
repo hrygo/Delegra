@@ -162,10 +162,8 @@ if (!base?.ref || !base?.commit || !base?.kind) {
   }
 }
 
-// An older stable tag can underlie a previously accepted upstream canary.
-// Keep that layer explicit and time-limited rather than calling its commits
-// fork patches or implying that the resulting tree is the stable release.
 const upstreamCommits = new Set();
+// Published release-only commits can remain in deploy after a later upgrade.
 const previousStableBases = registry.previousStableBases ?? [];
 if (!Array.isArray(previousStableBases)) {
   errors.push("previousStableBases must be an array.");
@@ -173,8 +171,8 @@ if (!Array.isArray(previousStableBases)) {
 for (const previous of Array.isArray(previousStableBases) ? previousStableBases : []) {
   if (previous?.kind !== "stable" || typeof previous.ref !== "string" || !isStableTag(previous.ref) ||
       !/^[0-9a-f]{40}$/.test(previous.commit ?? "") || previous.ref === base?.ref ||
-      resolveCommit("refs/tags/" + previous.ref) !== previous.commit || !isAncestor(previous.commit, head)) {
-    errors.push("A previous stable base must match its upstream stable tag and be contained in HEAD.");
+      resolveCommit("refs/remotes/upstream/tags/" + previous.ref) !== previous.commit || !isAncestor(previous.commit, head)) {
+    errors.push("A previous stable base must match its upstream stable tag and be contained in HEAD. Fetch upstream stable tag refs before running this check.");
     continue;
   }
   if (base?.commit && resolveCommit(base.commit)) {
@@ -185,6 +183,7 @@ for (const previous of Array.isArray(previousStableBases) ? previousStableBases 
   console.log("previous stable base: " + previous.ref + " (" + short(previous.commit) + ")");
 }
 
+// Upstream overlays carry an explicit base and a waiver for a canary.
 if (registry.upstreamOverlays !== undefined && !Array.isArray(registry.upstreamOverlays)) {
   errors.push("upstreamOverlays must be an array.");
 }

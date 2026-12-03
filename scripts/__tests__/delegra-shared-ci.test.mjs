@@ -96,7 +96,8 @@ test('rejects a planner pin outside the accepted upstream sources', (t) => {
   const dir = fixture(t);
   const file = join(dir, '.github/workflows/ci-routing-delegra.yml');
   const snapshot = readFileSync(file, 'utf8');
-  writeFileSync(file, snapshot.replace(/trusted="[0-9a-f]{40}"/, 'trusted="123ee31552e16507d520ca7344db5bbadfdf3a73"'));
+  const candidate = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  writeFileSync(file, snapshot.replace(/trusted="[0-9a-f]{40}"/, `trusted="${candidate}"`));
   const result = check(dir);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /not an accepted upstream base or overlay/);
