@@ -15595,7 +15595,10 @@ export const REMOTE_RUNNER_CHILD_LAUNCH_SCRIPT =
   'set -eu; identity_path=$1; identity_nonce=$2; runner_instance_id=$3; diagnostics_directory=$4; shift 4; umask 077; ' +
   'test ! -L "$diagnostics_directory"; if test -e "$diagnostics_directory"; then test -d "$diagnostics_directory"; else mkdir -p -- "$diagnostics_directory"; fi; chmod 0700 "$diagnostics_directory"; ' +
   REMOTE_RUNNER_STALE_STATE_FENCE_SCRIPT +
-  'started_at=$(node -e \'process.stdout.write(new Date().toISOString())\'); pid=$$; process_fingerprint=""; if ' +
+  // BSD date can emit the unsupported millisecond format literally.
+  'started_at=$(date -u +"%Y-%m-%dT%H:%M:%S.%3NZ" 2>/dev/null) || started_at=""; ' +
+  'case "$started_at" in *.[0-9][0-9][0-9]Z) ;; *) started_at=$(node -e \'process.stdout.write(new Date().toISOString())\') ;; esac; ' +
+  'pid=$$; process_fingerprint=""; if ' +
   REMOTE_RUNNER_PROCESS_FINGERPRINT_SCRIPT +
   '; then :; else process_fingerprint=""; fi; ' +
   // Bounded stderr evidence: rotate an oversized file once, then trim it in place while runnerd runs.
