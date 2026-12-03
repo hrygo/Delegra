@@ -150,7 +150,12 @@ describe("managed agent environment saves", () => {
     const f = await fixture("codex_local", operation === "save", operation === "save");
     const secret = await secretService(db).create(f.companyId, { name: "Target-scoped fixture", provider: "local_encrypted", value: "fixture-target-secret" });
     const envVars = { BUSINESS_SECRET: { type: "secret_ref", secretId: secret.id } };
-    const [environment] = await db.insert(environments).values({ name: `Unavailable fixture SSH ${operation}`, driver: "ssh", config: {}, envVars }).returning();
+    const [environment] = await db.insert(environments).values({
+      name: `Unavailable fixture SSH ${operation} ${f.companyId}`,
+      driver: "ssh",
+      config: { useHostAuth: false },
+      envVars,
+    }).returning();
     await secretService(db).syncEnvBindingsForTarget(f.companyId, { targetType: "environment", targetId: environment.id }, envVars);
     vi.spyOn(environmentTarget, "resolveEnvironmentExecutionTarget").mockResolvedValue(null);
     const probe = vi.spyOn(requireServerAdapter("codex_local"), "testEnvironment").mockResolvedValue({
