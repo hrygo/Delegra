@@ -6,7 +6,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import vm from "node:vm";
-import { parse } from "yaml";
 
 import { defaultSuiteWeight, loadShardDurations } from "../general-server-shard.mjs";
 import { IGNORED_SPECS, listE2eSpecs, selectE2eShard } from "../e2e-shard.mjs";
@@ -106,10 +105,12 @@ function runStackScope(stack, prBaseRef) {
   }
 }
 
+function aggregateDependencies(block) {
+  return /needs: \[([^\]]+)\]/.exec(block)[1].split(", ");
+}
+
 function runAggregate(block, fullCi, overrides = {}, { plan, selectedPlan } = {}) {
-  const job = parse(block);
-  const [step] = job.steps;
-  const needs = Object.fromEntries(job.needs.map((name) => [name, { result: overrides[name]
+  const needs = Object.fromEntries(aggregateDependencies(block).map((name) => [name, { result: overrides[name]
     ?? (name === "gate" || name === "policy" || fullCi ? "success" : "skipped") }]));
   needs.gate.outputs = { full_ci: String(fullCi), plan: plan ? JSON.stringify(plan) : "" };
   if (needs.test_selection) {
@@ -123,12 +124,17 @@ function runAggregate(block, fullCi, overrides = {}, { plan, selectedPlan } = {}
       index === undefined ? token[0] : values[Number(index)]
     )),
   };
-  const env = Object.fromEntries(Object.entries(step.env).map(([name, value]) => [
-    name, value.replace(/\$\{\{ (.*?) \}\}/gs, (_, expression) => vm.runInNewContext(expression, context)),
-  ]));
+  const envBlock = block.split("        env:\n")[1].split("\n        run: |")[0];
+  const entries = envBlock.matchAll(/^ {10}([A-Z_]+): (.+)((?:\n {12,}.+)*)/gm);
+  const env = Object.fromEntries(Array.from(entries, ([, name, value, folded]) => {
+    const template = value === ">-" ? folded.trim() : value;
+    return [name, template.replace(/\$\{\{ (.*?) \}\}/gs, (_, expression) => vm.runInNewContext(expression, context))];
+  }));
+  assert.deepEqual(Object.keys(env), ["FULL_CI", "CI_PLAN", "CI_RESULTS"]);
   assert.ok(Object.values(env).every((value) => Buffer.byteLength(value) < 64 * 1024),
     "aggregate inputs must fit in a process environment");
-  const code = step.run.split("node --input-type=module <<'NODE'\n")[1].split("\nNODE")[0];
+  const code = block.split("          node --input-type=module <<'NODE'\n")[1].split("\n          NODE")[0]
+    .split("\n").map((line) => line.slice(10)).join("\n");
   return spawnSync(process.execPath, ["--input-type=module", "-e", code], {
     encoding: "utf8", env: { ...process.env, ...env },
   });
@@ -326,7 +332,7 @@ test("aggregate checks consume compact job results even for a large upgrade diff
   const jobs = readWorkflowJobs(readTrustedPrWorkflow());
   const verify = jobs.get("verify");
   const e2e = jobs.get("e2e");
-  const jobIds = [...parse(verify).needs, ...parse(e2e).needs];
+  const jobIds = [...aggregateDependencies(verify), ...aggregateDependencies(e2e)];
   const plan = {
     version: 1,
     changed: Array.from({ length: 10_000 }, (_, index) => "server/src/changed-file-" + index + ".ts"),
