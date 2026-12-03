@@ -99,6 +99,19 @@
       "notes": "Adds Darwin boot/start process evidence and portable timestamps. Stop and failed-launch cleanup verify live ownership, including before KILL escalation. The upstream and deployment commits have matching patch IDs."
     },
     {
+      "id": "native-runner-launch-timestamp-fallback",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "acc398c7fa0fab7e1246a462eb39a80db650c6b9"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-16",
+      "verifiedAt": "2026-12-03",
+      "retireWhen": "An accepted stable release supports millisecond Runner launch timestamps on both Linux and macOS while preserving the Linux launch process count.",
+      "notes": "Uses the upstream timestamp when date supports the millisecond format. Uses Node for timestamp generation when date rejects or emits that format literally."
+    },
+    {
       "id": "managed-claude-host-auth-boundary",
       "kind": "fork-only",
       "status": "active",
