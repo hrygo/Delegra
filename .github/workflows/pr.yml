@@ -64,6 +64,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Fetch upstream planner provenance
+        run: git fetch --no-tags https://github.com/paperclipai/paperclip.git master:refs/remotes/upstream/master
       - run: node --test scripts/__tests__/delegra-shared-ci.test.mjs
       - run: node --test scripts/__tests__/pr-matrix-scope.test.mjs
       - run: node scripts/check-delegra-shared-ci.mjs

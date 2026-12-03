@@ -391,12 +391,16 @@ describeEmbeddedPostgres("merged Muse migration histories", () => {
 });
 
 describeEmbeddedPostgres("applyPendingMigrations", () => {
-  it("accepts the deployed Delegra reference-rate receipt after renumbering", async () => {
+  it("accepts deployed Delegra migration receipts after renumbering", async () => {
     const connectionString = await createTempDatabase();
-    const newName = "0452_gigantic_owl.sql";
+    const newName = "0500_gigantic_owl.sql";
     const oldTimestamp = "1793743888770";
     const hash = "007c4ffa770a35c783e1468e7ca5b3c47ee8e2c543cccb33a78fc0e7e251d96d";
+    const expertMigration = "0501_employee_expert_tasks.sql";
+    const expertReceipt = { name: "0453_employee_expert_tasks.sql", timestamp: "1795596901789" };
+    const expertHash = "577f6f86de22e9880bd734937ac263843d3b45578a2fc2357290a35c6b6bd256";
     expect(await migrationHash(newName)).toBe(hash);
+    expect(await migrationHash(expertMigration)).toBe(expertHash);
     const fresh = await inspectMigrations(connectionString);
     expect(fresh.status).toBe("upToDate");
     const sql = postgres(connectionString, { max: 1, onnotice: () => {} });
@@ -410,21 +414,25 @@ describeEmbeddedPostgres("applyPendingMigrations", () => {
         FROM unnest(${fresh.appliedMigrations}::text[]) WITH ORDINALITY AS files(name, position)
         WHERE receipt.id = files.position
       `;
+      await sql`UPDATE drizzle.__drizzle_migrations SET name = ${expertReceipt.name} WHERE hash = ${expertHash}`;
 
       for (const [name, timestamp] of [
         ["0378_superb_paibok.sql", "1792998351207"],
         ["0429_superb_paibok.sql", oldTimestamp],
+        ["0452_gigantic_owl.sql", "1795130636762"],
       ]) {
         await sql`UPDATE drizzle.__drizzle_migrations SET name = ${name}, created_at = ${timestamp} WHERE hash = ${hash}`;
         expect(await inspectMigrations(connectionString)).toMatchObject({
           status: "upToDate",
-          appliedMigrations: expect.arrayContaining([newName, "0429_high_freak.sql"]),
+          appliedMigrations: expect.arrayContaining([newName, expertMigration, "0429_high_freak.sql"]),
           journalEntryCount: fresh.journalEntryCount,
         });
         await applyPendingMigrations(connectionString);
         expect(await sql`SELECT name, created_at::text AS timestamp FROM drizzle.__drizzle_migrations WHERE hash = ${hash}`)
           .toEqual([{ name, timestamp }]);
       }
+      expect(await sql`SELECT name, created_at::text AS timestamp FROM drizzle.__drizzle_migrations WHERE hash = ${expertHash}`)
+        .toEqual([expertReceipt]);
     } finally {
       await sql.end();
     }

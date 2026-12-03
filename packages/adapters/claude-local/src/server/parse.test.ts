@@ -131,13 +131,12 @@ describe("detectClaudeLoginRequired", () => {
         stdout:
           '{"type":"assistant","message":{"content":[{"type":"text","text":"GET /v1/messages -> HTTP/1.1 401 Unauthorized (authentication required)"}]}}',
         stderr: "",
-        maxTurnsExhausted: true,
       }).requiresLogin,
     ).toBe(false);
     // Without the structured stop the same transcript still asks for a login.
     expect(
       detectClaudeLoginRequired({
-        parsed: { is_error: true, subtype: "error_max_turns" },
+        parsed: { is_error: true },
         stdout: '{"type":"assistant","message":{"content":[{"type":"text","text":"authentication required"}]}}',
         stderr: "",
       }).requiresLogin,

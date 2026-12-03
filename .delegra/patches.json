@@ -38,8 +38,8 @@
   },
   "base": {
     "kind": "stable",
-    "ref": "v2026.1117.0",
-    "commit": "c0f132898d2a2677312d8c72096187b27a3d9a38"
+    "ref": "v2026.1202.0",
+    "commit": "1ffe1fecb0d2dab06987d89069fe502842f75d9b"
   },
   "internalPaths": [
     ".delegra/",
@@ -229,8 +229,8 @@
       "owner": "hrygo",
       "reviewBy": "2026-11-30",
       "verifiedAt": "2026-10-26",
-      "retireWhen": "The accepted stable base isolates the company import/export fixture from package-registry update checks and records bounded startup failure timing with equivalent assertions.",
-      "notes": "Test-only configuration and diagnostics. Restore PAPERCLIP_UPDATE_CHECK=0 after clearing inherited Paperclip variables, capture relative output times and the last health result. Retain the original 30-second health deadline, 60-second setup bound, and import/export assertions. The CI timeout preceded listener readiness; the update query is a confirmed external dependency, not a proven sole cause."
+      "retireWhen": "The accepted stable base isolates the company import/export fixture from package-registry update checks.",
+      "notes": "The fixture sets PAPERCLIP_UPDATE_CHECK=0 after clearing inherited Paperclip variables. Startup uses upstream's per-child readiness check and deadline."
     },
     {
       "id": "model-public-reference-pricing",
@@ -244,7 +244,7 @@
       "reviewBy": "2026-11-30",
       "verifiedAt": "2026-10-26",
       "retireWhen": "The accepted upstream stable base supplies an equivalent company-level reference-rate editor and a separate estimate report for gateway and subscription usage.",
-      "notes": "The reference-rate API, estimator, and editor are retired. Migration 0452_gigantic_owl preserves the published SQL byte for byte as compatibility history. The migration executor recognizes the same hash and legacy filename receipts."
+      "notes": "The reference-rate API, estimator, and editor are retired. Migration 0500_gigantic_owl preserves the published SQL byte for byte as compatibility history. The migration executor recognizes the same hash and legacy filename receipts, including 0452_gigantic_owl."
     },
     {
       "id": "codex-structured-launch-policy",
@@ -302,7 +302,7 @@
       "reviewBy": "2026-11-30",
       "verifiedAt": "2026-10-27",
       "retireWhen": "The accepted stable base normalizes confirmed remote optional-file absence without swallowing permission, transport, timeout or local SSH setup errors.",
-      "notes": "The managed routed home can legitimately have no auth.json. One bounded metadata probe maps only proven absence to ENOENT, preserving successful provider output and host authentication. Synthetic POSIX/transport regressions pass; no credential contents or data migration."
+      "notes": "The managed routed home can legitimately have no auth.json. The upstream read command reports proven absence by marker. Delegra keeps safeguards for symlinks, invalid paths and local SSH spawn errors."
     },
     {
       "id": "budget-allow-unknown-usage",
@@ -354,8 +354,8 @@
       "owner": "hrygo",
       "reviewBy": "2026-11-30",
       "verifiedAt": "2026-10-27",
-      "retireWhen": "The first stable tag that contains paperclipai/paperclip#17865.",
-      "notes": "A Claude run that stopped on the structured error_max_turns result was still classified from auth text in its own stdout. The adapter then marked the shared AI connection unhealthy and blocked every agent on it. The gate now lets the structured stop win while the scoped token-failure markers keep the real login lane. The repair card now matches AI intents on config.ai.provider instead of the transport catalog slug, so a custom gateway connection can resolve the block. The running r11 release carries a temporary hotfix of parse.js until this patch is deployed; remove that hotfix when a release includes the patch."
+      "retireWhen": "The accepted stable base gives structured Claude max-turn stops priority over incidental login text and resolves authentication repair for custom gateway connections by AI provider.",
+      "notes": "Upstream classifies the structured max-turn result ahead of model, quota and transient errors. Delegra also excludes accidental login classification for that result. The repair card matches AI intents on config.ai.provider so a custom gateway connection can resolve the block."
     },
     {
       "id": "codex-remote-trust-bypass",
@@ -867,7 +867,7 @@
       "reviewBy": "2026-12-25",
       "verifiedAt": "2026-11-25",
       "retireWhen": "An accepted upstream release provides PostgreSQL single-transaction employee expert task persistence, authContinuityDigest tracking, and real directory/scope-check adapters.",
-      "notes": "Closes hrygo/Delegra#98. Adds packages/db/src/schema/employee_expert_tasks.ts, migration 0453_employee_expert_tasks.sql, server/src/services/employee-experts-store.ts (PostgreSQL single-transaction store + real listOrgExperts/checkSessionScope/reconcileAuthContinuityDigest adapters), wires them in server/src/app.ts, enforces pre-enqueue followup re-verification, and adds rollback/reconciliation/idempotency tests."
+      "notes": "Closes hrygo/Delegra#98. PostgreSQL stores employee expert task state and auth continuity. Migration 0501_employee_expert_tasks preserves the published SQL and recognizes receipts under 0453_employee_expert_tasks. The server verifies follow-up authority again before enqueueing."
     },
     {
       "id": "delegra-employee-experts-acl-isolation",
@@ -1006,6 +1006,13 @@
       "verifiedAt": "2026-11-30",
       "retireWhen": "An accepted upstream release aligns expertZeroTrust.gatewayProxyPort default to 8443 and readTenantQuotaWatermark default quotaName to paperclip-quota.",
       "notes": "Closes Gate G-3 code-default drift from PR #111 (Refs hrygo/Delegra#73, hrygo/Delegra#76, hrygo/heluo-forge#420). Aligns expertZeroTrust.gatewayProxyPort default in types.ts from 8080 to 8443 and readTenantQuotaWatermark default quotaName in capacity-admission.ts from paperclip-tenant-quota to paperclip-quota, updates doc/DELEGRA-K8S-PRODUCTION-DEPLOYMENT.md, and adds regression unit tests."
+    }
+  ],
+  "previousStableBases": [
+    {
+      "kind": "stable",
+      "ref": "v2026.1117.0",
+      "commit": "c0f132898d2a2677312d8c72096187b27a3d9a38"
     }
   ]
 }

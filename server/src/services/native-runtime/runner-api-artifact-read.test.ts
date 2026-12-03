@@ -54,13 +54,13 @@ describe("bounded API artifact storage reads", () => {
   it("times out a stalled stream and destroys it", async () => {
     const stream = new Readable({ read() {} });
     const storage = { getObject: vi.fn(async () => ({ stream })) } as unknown as StorageService;
-    await expect(readApiArtifactBytes(storage, "company", "key", 100, new AbortController().signal, 20)).rejects.toThrow("aborted_or_timed_out");
+    await expect(readApiArtifactBytes(storage, "company", "key", 100, new AbortController().signal, 20)).rejects.toMatchObject({ status: 504 });
     expect(stream.destroyed).toBe(true);
   });
   it("times out a pending getObject and destroys its late stream", async () => {
     let resolve!: (value: GetObjectResult) => void;
     const storage = { getObject: vi.fn(() => new Promise<GetObjectResult>(r => { resolve = r; })) } as unknown as StorageService;
-    await expect(readApiArtifactBytes(storage, "company", "key", 100, new AbortController().signal, 20)).rejects.toThrow("aborted_or_timed_out");
+    await expect(readApiArtifactBytes(storage, "company", "key", 100, new AbortController().signal, 20)).rejects.toMatchObject({ status: 504 });
     const late = new Readable({ read() {} });
     resolve({ stream: late });
     await vi.waitFor(() => expect(late.destroyed).toBe(true));
@@ -71,7 +71,7 @@ describe("bounded API artifact storage reads", () => {
     const storage = { getObject: vi.fn(() => new Promise<GetObjectResult>((_, reject) => rejectors.push(reject))) } as unknown as StorageService;
     const attempts = Array.from({ length: 8 }, () => readApiArtifactBytes(storage, "company", "key", 100, new AbortController().signal, 20));
     const outcomes = await Promise.allSettled(attempts);
-    expect(outcomes.every(result => result.status === "rejected" && String(result.reason).includes("aborted_or_timed_out"))).toBe(true);
+    expect(outcomes.every(result => result.status === "rejected" && result.reason.status === 504)).toBe(true);
     await expect(readApiArtifactBytes(storage, "company", "key", 100, new AbortController().signal)).rejects.toThrow("storage_busy");
     rejectors.forEach(reject => reject(new Error("late storage failure")));
     await Promise.allSettled(vi.mocked(storage.getObject).mock.results.map(result => result.value));
@@ -95,7 +95,7 @@ describe("bounded API artifact storage reads", () => {
   it("rejects and destroys a stream that exceeds the 10 MiB transfer limit", async () => {
     const stream = Readable.from([Buffer.alloc(RUNNER_API_MAX_BYTES), Buffer.from([1])]);
     const storage = { getObject: vi.fn(async () => ({ stream })) } as unknown as StorageService;
-    await expect(readApiArtifactBytes(storage, "company", "key", RUNNER_API_MAX_BYTES, new AbortController().signal)).rejects.toThrow("size_limit");
+    await expect(readApiArtifactBytes(storage, "company", "key", RUNNER_API_MAX_BYTES, new AbortController().signal)).rejects.toThrow("Artifact exceeds API transfer limit");
     expect(stream.destroyed).toBe(true);
   });
 });

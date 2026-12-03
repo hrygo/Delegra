@@ -130,3 +130,27 @@ test("requires an unexpired waiver for a canary overlay", (t) => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /overlay.*expired/i);
 });
+
+test("recognizes release-only history behind an earlier accepted stable tag", (t) => {
+  const f = fixture(t);
+  f.git("checkout", "--detach", "-q", f.stable);
+  const old = f.commit("old-release.txt", "Published release work\n");
+  f.git("tag", "v2026.1117.0", old);
+  f.git("checkout", "--detach", "-q", f.canary);
+  const accepted = f.commit("new-release.txt", "Published newer release work\n");
+  f.git("tag", "v2026.1202.0", accepted);
+  f.git("checkout", "--detach", "-q", f.fork);
+  f.git("merge", "--no-ff", "--no-edit", old, accepted);
+  f.registry.base = { kind: "stable", ref: "v2026.1202.0", commit: accepted };
+  f.registry.upstreamOverlays = [];
+  f.registry.previousStableBases = [{ kind: "stable", ref: "v2026.1117.0", commit: old }];
+
+  const valid = f.check();
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.match(valid.stdout, /previous stable base: v2026\.1117\.0/);
+
+  f.registry.previousStableBases[0].commit = f.fork;
+  const invalid = f.check();
+  assert.notEqual(invalid.status, 0);
+  assert.match(invalid.stderr, /previous stable base must match its upstream stable tag/);
+});

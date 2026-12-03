@@ -166,6 +166,25 @@ if (!base?.ref || !base?.commit || !base?.kind) {
 // Keep that layer explicit and time-limited rather than calling its commits
 // fork patches or implying that the resulting tree is the stable release.
 const upstreamCommits = new Set();
+const previousStableBases = registry.previousStableBases ?? [];
+if (!Array.isArray(previousStableBases)) {
+  errors.push("previousStableBases must be an array.");
+}
+for (const previous of Array.isArray(previousStableBases) ? previousStableBases : []) {
+  if (previous?.kind !== "stable" || typeof previous.ref !== "string" || !isStableTag(previous.ref) ||
+      !/^[0-9a-f]{40}$/.test(previous.commit ?? "") || previous.ref === base?.ref ||
+      resolveCommit("refs/tags/" + previous.ref) !== previous.commit || !isAncestor(previous.commit, head)) {
+    errors.push("A previous stable base must match its upstream stable tag and be contained in HEAD.");
+    continue;
+  }
+  if (base?.commit && resolveCommit(base.commit)) {
+    for (const sha of git(["rev-list", "--no-merges", base.commit + ".." + previous.commit]).split("\n").filter(Boolean)) {
+      upstreamCommits.add(sha);
+    }
+  }
+  console.log("previous stable base: " + previous.ref + " (" + short(previous.commit) + ")");
+}
+
 if (registry.upstreamOverlays !== undefined && !Array.isArray(registry.upstreamOverlays)) {
   errors.push("upstreamOverlays must be an array.");
 }

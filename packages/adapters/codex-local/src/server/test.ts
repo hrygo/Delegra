@@ -19,10 +19,12 @@ import {
   resolveAdapterExecutionTargetCwd,
   prepareAdapterExecutionTargetRuntime,
   adapterExecutionTargetRemoteCwd,
+  managedRemoteHomeEnvironment,
 } from "@paperclipai/adapter-utils/execution-target";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { copyBackCodexAuth } from "./codex-auth-copyback.js";
 import { parseCodexJsonl } from "./parse.js";
 import { SANDBOX_INSTALL_COMMAND } from "../index.js";
 import { codexHomeDir, readCodexAuthInfo } from "./quota.js";
@@ -97,18 +99,27 @@ async function prepareCodexHelloProbe(input: {
   env: Record<string, string>;
   cleanup: () => Promise<boolean>;
 }> {
+  if (input.target?.kind === "remote" && input.target.transport === "ssh" && input.target.spec.useHostAuth === true) {
+    return { command: input.command, args: input.args, env: { ...input.env }, cleanup: async () => true };
+  }
   let preparedRuntime: Awaited<ReturnType<typeof prepareAdapterExecutionTargetRuntime>> | null = null;
   let preparedRuntimeWorkspaceLocalDir: string | null = null;
   let probeHomeLocalDir: string | null = null;
 
   const cleanup = async () => {
     let restored = true;
-    await preparedRuntime?.restoreWorkspace().catch(() => { restored = false; });
-    if (preparedRuntimeWorkspaceLocalDir) {
-      await fs.rm(preparedRuntimeWorkspaceLocalDir, { recursive: true, force: true }).catch(() => {});
-    }
-    if (probeHomeLocalDir) {
-      await fs.rm(probeHomeLocalDir, { recursive: true, force: true }).catch(() => {});
+    try {
+      await preparedRuntime?.restoreWorkspace();
+    } catch (error) {
+      restored = false;
+      if (input.managedAiConnection) throw error;
+    } finally {
+      if (preparedRuntimeWorkspaceLocalDir) {
+        await fs.rm(preparedRuntimeWorkspaceLocalDir, { recursive: true, force: true }).catch(() => {});
+      }
+      if (probeHomeLocalDir) {
+        await fs.rm(probeHomeLocalDir, { recursive: true, force: true }).catch(() => {});
+      }
     }
     return restored;
   };
@@ -162,7 +173,6 @@ async function prepareCodexHelloProbe(input: {
       path.join(os.tmpdir(), `paperclip-codex-probe-home-${input.runId}-`),
     );
     let seededAuth = false;
-    let seededConfig = false;
     for (const file of ["auth.json", "config.toml"]) {
       // `fs.readFile` follows the home's `auth.json` symlink into the host's
       // `~/.codex`, so we copy the resolved bytes as a plain file.
@@ -170,7 +180,6 @@ async function prepareCodexHelloProbe(input: {
       if (contents) {
         await fs.writeFile(path.join(probeHomeLocalDir, file), contents);
         if (file === "auth.json") seededAuth = true;
-        if (file === "config.toml") seededConfig = true;
       }
     }
 
@@ -178,7 +187,7 @@ async function prepareCodexHelloProbe(input: {
     // Pointing Codex at an empty uploaded home would mask any login already
     // baked into the sandbox (e.g. a captured custom-image snapshot); leaving
     // CODEX_HOME unset lets the probe exercise that in-sandbox login instead.
-    if (!seededAuth && !(input.managedAiConnection && seededConfig)) {
+    if (!seededAuth && !input.managedAiConnection) {
       return {
         command: input.command,
         args: input.args,
@@ -191,6 +200,7 @@ async function prepareCodexHelloProbe(input: {
       path.join(os.tmpdir(), `paperclip-codex-envtest-${input.runId}-`),
     );
     preparedRuntime = await prepareAdapterExecutionTargetRuntime({
+      privateRuntime: Boolean(input.managedAiConnection),
       runId: input.runId,
       target: input.target,
       adapterKey: "codex",
@@ -209,6 +219,15 @@ async function prepareCodexHelloProbe(input: {
           key: "home",
           localDir: probeHomeLocalDir,
           followSymlinks: true,
+          restore: input.managedAiConnection
+            ? async ({ assetDir, readFile }) => {
+              await copyBackCodexAuth({
+                readSandboxAuth: () => readFile(path.posix.join(assetDir, "auth.json")),
+                hostAuthPath: path.join(effectiveHome, "auth.json"),
+                log: async () => {},
+              });
+            }
+            : undefined,
         },
       ],
     });
@@ -217,7 +236,10 @@ async function prepareCodexHelloProbe(input: {
       command: input.command,
       args: input.args,
       env: preparedRuntime.assetDirs.home
-        ? { ...input.env, CODEX_HOME: preparedRuntime.assetDirs.home }
+        ? { ...input.env,
+          ...(input.target?.kind === "remote" && input.target.transport === "ssh" && input.target.spec.useHostAuth === false && input.managedAiConnection && preparedRuntime.runtimeRootDir
+            ? managedRemoteHomeEnvironment(preparedRuntime.runtimeRootDir) : {}),
+          CODEX_HOME: preparedRuntime.assetDirs.home }
         : { ...input.env },
       cleanup,
     };
@@ -334,7 +356,14 @@ export async function testEnvironment(
   let managedRemoteProviderStopped = false;
   let managedRemoteRestoreSucceeded = false;
   try {
-    const projected = buildManagedRemoteEnvironment({ managed: Boolean(config.managedAiConnection), remote: targetIsRemote, cwd, runId, env });
+    const useSshHostAuth = target?.kind === "remote" && target.transport === "ssh" && target.spec.useHostAuth === true;
+    const projected = buildManagedRemoteEnvironment({
+      managed: Boolean(config.managedAiConnection) && !useSshHostAuth,
+      remote: targetIsRemote,
+      cwd,
+      runId,
+      env,
+    });
     if (projected.prepareCommand) {
       const prepared = await runAdapterExecutionTargetShellCommand(runId, target, projected.prepareCommand, { cwd, env: {}, timeoutSec: 15 });
       if (prepared.exitCode !== 0 || prepared.timedOut || prepared.signal) throw new Error("Could not prepare the managed remote environment");

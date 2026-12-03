@@ -566,6 +566,12 @@ the same Runner sources and lockfile, compare artifact hashes after transfer,
 and check `--build-metadata`. Do not set a global remote-binary override when
 macOS ARM64 and Linux ARM64 environments coexist.
 
+Remote launch markers use a Node-generated UTC timestamp. Linux verifies the
+boot ID and `/proc` start ticks. macOS verifies the kernel boot time, the
+`ps` process start time, and the exact Runner ID in the live command line.
+Launch supervision, recovery and guarded stop require matching live process
+evidence, including during failed-launch cleanup.
+
 Verify a real native setup probe on each host, then a small task that checks the
 host and workspace with tools. Inspect its persisted result and terminal run
 state. A working legacy Codex CLI task does not qualify native app-server.
@@ -592,6 +598,6 @@ Increase scope only after the same checks pass for the intended environment.
 The inherited upstream CI workflow uses upstream-owned runner routing. Confirm
 Delegra has usable CI and review gates before treating a pilot build as an
 organization-wide release. Local checks do not establish fork CI readiness.
-Remote shell policy tests do not qualify a real SSH host or a task-only plugin
-environment. Follow [deployment modes](DEPLOYMENT-MODES.md) for network access
-and [execution semantics](execution-semantics.md) for task lifecycle behavior.
+Qualify each SSH host and task-only plugin environment in the pilot. Follow
+[deployment modes](DEPLOYMENT-MODES.md) for network access and
+[agent lifecycle](AGENT-LIFECYCLE.md) for task lifecycle behavior.

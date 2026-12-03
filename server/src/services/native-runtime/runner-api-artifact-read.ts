@@ -1,56 +1,69 @@
-import type { StorageService } from "../../storage/types.js";
+import { badRequest, HttpError } from "../../errors.js";
+import type { GetObjectResult, StorageService } from "../../storage/types.js";
 
-// getObject has no cancellation contract. Keep a permit until it actually
-// settles, even if the caller has timed out, to bound orphaned operations.
-export const MAX_PENDING_ARTIFACT_STORAGE_OPENS = 8;
+const MAX_PENDING_ARTIFACT_STORAGE_OPENS = 8;
 let pendingStorageOpens = 0;
 
-/** Bound storage setup and streaming; destroy a stream returned after cancellation. */
-export async function readApiArtifactBytes(storage: StorageService, companyId: string, objectKey: string, maxBytes: number, signal: AbortSignal, timeoutMs = 10_000): Promise<Buffer> {
-  let expired = false;
-  let stream: Awaited<ReturnType<StorageService["getObject"]>>["stream"] | undefined;
-  let rejectStop!: (error: Error) => void;
-  const stopped = new Promise<never>((_, reject) => { rejectStop = reject; });
-  const stop = () => {
-    if (expired) return;
-    expired = true;
-    stream?.destroy();
-    rejectStop(new Error("runner_api_artifact_read_aborted_or_timed_out"));
-  };
-  const timer = setTimeout(stop, timeoutMs);
-  timer.unref?.();
-  signal.addEventListener("abort", stop, { once: true });
-  if (signal.aborted) stop();
+async function openArtifactObject(
+  storage: StorageService, companyId: string, objectKey: string,
+  signal: AbortSignal, limitOpens: boolean,
+): Promise<GetObjectResult> {
+  if (!limitOpens) return storage.getObject(companyId, objectKey, { signal });
+  if (pendingStorageOpens >= MAX_PENDING_ARTIFACT_STORAGE_OPENS) {
+    throw new Error("runner_api_artifact_storage_busy");
+  }
+  pendingStorageOpens++;
   try {
-    if (expired) return await stopped;
-    if (pendingStorageOpens >= MAX_PENDING_ARTIFACT_STORAGE_OPENS) throw new Error("runner_api_artifact_storage_busy");
-    pendingStorageOpens++;
-    let opening: ReturnType<StorageService["getObject"]>;
-    try { opening = storage.getObject(companyId, objectKey); }
-    catch (error) { pendingStorageOpens--; throw error; }
-    opening = opening.finally(() => { pendingStorageOpens--; });
-    const object = await Promise.race([opening.then(result => {
-      if (expired) result.stream.destroy();
-      return result;
-    }), stopped]);
-    stream = object.stream;
-    if (expired) throw new Error("runner_api_artifact_read_aborted_or_timed_out");
-    const read = (async () => {
-      const chunks: Buffer[] = [];
+    return await storage.getObject(companyId, objectKey, { signal });
+  } finally {
+    // Keep the permit until storage settles, even after the caller cancels.
+    pendingStorageOpens--;
+  }
+}
+
+export async function readApiArtifactBytes(
+  storage: StorageService, companyId: string, objectKey: string, maxBytes: number,
+  requestSignal?: AbortSignal, timeoutMs = 10_000,
+): Promise<Buffer> {
+  if (requestSignal?.aborted) throw new Error("runner_api_artifact_read_aborted_or_timed_out");
+  const deadline = AbortSignal.timeout(timeoutMs);
+  const signal = requestSignal ? AbortSignal.any([requestSignal, deadline]) : deadline;
+  let object: GetObjectResult | undefined;
+  let onAbort = () => {};
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => {
+      object?.stream.destroy();
+      if (requestSignal?.aborted) {
+        reject(new Error("runner_api_artifact_read_aborted_or_timed_out"));
+      } else {
+        reject(new HttpError(504,
+          "Artifact storage read did not finish within " + Math.ceil(timeoutMs / 1000) + " seconds. No file was written; retry the same download.",
+          { code: "artifact_storage_timeout" }));
+      }
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  const chunks: Buffer[] = [];
+  try {
+    await Promise.race([aborted, (async () => {
+      const opened = await openArtifactObject(storage, companyId, objectKey, signal, Boolean(requestSignal));
+      opened.stream.on("error", () => undefined);
+      if (signal.aborted) {
+        opened.stream.destroy();
+        return;
+      }
+      object = opened;
       let length = 0;
-      for await (const chunk of object.stream) {
+      for await (const chunk of opened.stream) {
         const bytes = Buffer.from(chunk);
         length += bytes.length;
-        if (length > maxBytes) throw new Error("runner_api_artifact_read_size_limit");
+        if (length > maxBytes) throw badRequest("Artifact exceeds API transfer limit");
         chunks.push(bytes);
       }
-      return Buffer.concat(chunks);
-    })();
-    return await Promise.race([read, stopped]);
+    })()]);
+    return Buffer.concat(chunks);
   } finally {
-    expired = true;
-    clearTimeout(timer);
-    signal.removeEventListener("abort", stop);
-    stream?.destroy();
+    signal.removeEventListener("abort", onAbort);
+    object?.stream.destroy();
   }
 }

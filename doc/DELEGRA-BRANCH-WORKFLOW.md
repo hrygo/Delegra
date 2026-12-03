@@ -78,8 +78,9 @@ tag is the reviewable unit that Delegra accepts. Do not use
 `canary/*`, `nightly/*`, `candidate/release-*`, or `upstream/master` as an
 upgrade base.
 
-Delegra's integration base is `v2026.1117.0`. The stable tag includes the
-previously accepted `canary/v2026.1104.0-canary.1` commit. A transitional
+Delegra's integration base is recorded in .delegra/patches.json.
+The previousStableBases list identifies official releases already accepted into
+deploy. Release-only commits on a prior tag remain part of the merge history. A transitional
 overlay requires a time-limited waiver in `.delegra/patches.json`. The branch
 policy verifies the overlay's tag and its ancestry in `upstream/master` and
 `deploy`, and requires registration of fork commits. Retire an overlay when
