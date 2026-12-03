@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import vm from "node:vm";
+import { parse } from "yaml";
 
 import { defaultSuiteWeight, loadShardDurations } from "../general-server-shard.mjs";
 import { IGNORED_SPECS, listE2eSpecs, selectE2eShard } from "../e2e-shard.mjs";
@@ -104,15 +106,32 @@ function runStackScope(stack, prBaseRef) {
   }
 }
 
-function runAggregate(block, fullCi, overrides = {}) {
-  const code = block.split("          node --input-type=module <<'NODE'\n")[1].split("\n          NODE")[0]
-    .split("\n").map((line) => line.slice(10)).join("\n");
-  const names = /needs: \[([^\]]+)\]/.exec(block)[1].split(", ");
-  const results = Object.fromEntries(names.map((name) => [name, { result: overrides[name]
+function runAggregate(block, fullCi, overrides = {}, { plan, selectedPlan } = {}) {
+  const job = parse(block);
+  const [step] = job.steps;
+  const needs = Object.fromEntries(job.needs.map((name) => [name, { result: overrides[name]
     ?? (name === "gate" || name === "policy" || fullCi ? "success" : "skipped") }]));
-  return spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", env: {
-    ...process.env, FULL_CI: String(fullCi), CI_PLAN: "", CI_RESULTS: JSON.stringify(results),
-  } });
+  needs.gate.outputs = { full_ci: String(fullCi), plan: plan ? JSON.stringify(plan) : "" };
+  if (needs.test_selection) {
+    needs.test_selection.outputs = { plan: selectedPlan ? JSON.stringify(selectedPlan) : "" };
+  }
+  const context = {
+    needs,
+    fromJSON: JSON.parse,
+    toJSON: (value) => JSON.stringify(value ?? null, null, 2),
+    format: (template, ...values) => template.replace(/\{\{|\}\}|\{(\d+)\}/g, (token, index) => (
+      index === undefined ? token[0] : values[Number(index)]
+    )),
+  };
+  const env = Object.fromEntries(Object.entries(step.env).map(([name, value]) => [
+    name, value.replace(/\$\{\{ (.*?) \}\}/gs, (_, expression) => vm.runInNewContext(expression, context)),
+  ]));
+  assert.ok(Object.values(env).every((value) => Buffer.byteLength(value) < 64 * 1024),
+    "aggregate inputs must fit in a process environment");
+  const code = step.run.split("node --input-type=module <<'NODE'\n")[1].split("\nNODE")[0];
+  return spawnSync(process.execPath, ["--input-type=module", "-e", code], {
+    encoding: "utf8", env: { ...process.env, ...env },
+  });
 }
 
 test("the e2e shards form a complete, non-overlapping partition", () => {
@@ -301,6 +320,36 @@ test("the trusted PR workflow limits full CI to merge-relevant stack layers", ()
   assert.match(e2e, /^ {4}needs: \[gate, policy, e2e_shards\]$/m);
   assert.notEqual(runAggregate(e2e, true, { policy: "failure" }).status, 0);
   assert.notEqual(runAggregate(e2e, false, { e2e_shards: "success" }).status, 0);
+});
+
+test("aggregate checks consume compact job results even for a large upgrade diff", () => {
+  const jobs = readWorkflowJobs(readTrustedPrWorkflow());
+  const verify = jobs.get("verify");
+  const e2e = jobs.get("e2e");
+  const jobIds = [...parse(verify).needs, ...parse(e2e).needs];
+  const plan = {
+    version: 1,
+    changed: Array.from({ length: 10_000 }, (_, index) => "server/src/changed-file-" + index + ".ts"),
+    jobs: Object.fromEntries(jobIds.map((id) => [id, { run: true }])),
+  };
+  assert.ok(Buffer.byteLength(JSON.stringify(plan)) > 128 * 1024);
+  for (const aggregate of [verify, e2e]) {
+    const result = runAggregate(aggregate, true, {}, { plan });
+    assert.equal(result.status, 0, result.stderr);
+    const incompatible = runAggregate(aggregate, true, {}, { plan: { ...plan, version: 2 } });
+    assert.match(incompatible.stderr, /Supported task plan required/);
+  }
+  const withoutDecision = { ...plan, jobs: { ...plan.jobs, e2e_shards: {} } };
+  assert.match(runAggregate(e2e, true, {}, { plan: withoutDecision }).stderr, /Missing suite decision/);
+  const selectedPlan = {
+    ...plan,
+    jobs: { ...plan.jobs, general_tests: { run: false } },
+    testSelection: { version: 1 },
+  };
+  const selected = runAggregate(verify, true, { general_tests: "skipped" }, { plan, selectedPlan });
+  assert.equal(selected.status, 0, selected.stderr);
+  const failed = runAggregate(verify, true, { general_tests: "skipped", test_selection: "failure" }, { plan, selectedPlan });
+  assert.match(failed.stderr, /Published selection must succeed/);
 });
 
 test("the stacked PR scope selector runs full CI only where intended", () => {

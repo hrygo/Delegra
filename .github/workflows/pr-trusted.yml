@@ -861,8 +861,26 @@ jobs:
       - name: Validate every planned suite result
         env:
           FULL_CI: ${{ needs.gate.outputs.full_ci }}
-          CI_PLAN: ${{ needs.test_selection.outputs.plan || needs.gate.outputs.plan }}
-          CI_RESULTS: ${{ toJSON(needs) }}
+          # Large upgrade diffs can exceed a shell's environment limit.
+          CI_PLAN: >-
+            ${{ (needs.test_selection.outputs.plan || needs.gate.outputs.plan) != '' &&
+                format('{{"version":{0},"jobs":{1},"testSelection":{2}}}',
+                  toJSON(fromJSON(needs.test_selection.outputs.plan || needs.gate.outputs.plan).version),
+                  toJSON(fromJSON(needs.test_selection.outputs.plan || needs.gate.outputs.plan).jobs),
+                  toJSON(fromJSON(needs.test_selection.outputs.plan || needs.gate.outputs.plan).testSelection)) || '' }}
+          CI_RESULTS: >-
+            {"gate":{"result":"${{ needs.gate.result }}"},
+             "test_selection":{"result":"${{ needs.test_selection.result }}"},
+             "policy":{"result":"${{ needs.policy.result }}"},
+             "typecheck_release_registry":{"result":"${{ needs.typecheck_release_registry.result }}"},
+             "general_tests":{"result":"${{ needs.general_tests.result }}"},
+             "verify_paperclip_runner":{"result":"${{ needs.verify_paperclip_runner.result }}"},
+             "build":{"result":"${{ needs.build.result }}"},
+             "docker_context_integrity":{"result":"${{ needs.docker_context_integrity.result }}"},
+             "sandbox_provider_tests":{"result":"${{ needs.sandbox_provider_tests.result }}"},
+             "verify_serialized_server":{"result":"${{ needs.verify_serialized_server.result }}"},
+             "canary_dry_run":{"result":"${{ needs.canary_dry_run.result }}"},
+             "verify_runner_e2e_support":{"result":"${{ needs.verify_runner_e2e_support.result }}"}}
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -874,7 +892,7 @@ jobs:
           if (plan) assert.equal(plan.version, 1, 'Supported task plan required');
           if (plan?.testSelection) assert.equal(results.test_selection.result, 'success', 'Published selection must succeed');
           for (const job of ["typecheck_release_registry","general_tests","verify_paperclip_runner","build","docker_context_integrity","sandbox_provider_tests","verify_serialized_server","canary_dry_run","verify_runner_e2e_support"]) {
-            if (plan) assert.equal(typeof plan.jobs[job]?.run, 'boolean', 'Missing suite decision: ' + job);
+            if (plan) assert.equal(typeof plan.jobs?.[job]?.run, 'boolean', 'Missing suite decision: ' + job);
             const selected = process.env.FULL_CI === 'true' && (!plan || plan.jobs[job].run);
             assert.equal(results[job].result, selected ? 'success' : 'skipped', job);
           }
@@ -1847,8 +1865,15 @@ jobs:
       - name: Validate every planned suite result
         env:
           FULL_CI: ${{ needs.gate.outputs.full_ci }}
-          CI_PLAN: ${{ needs.gate.outputs.plan }}
-          CI_RESULTS: ${{ toJSON(needs) }}
+          CI_PLAN: >-
+            ${{ needs.gate.outputs.plan != '' &&
+                format('{{"version":{0},"jobs":{{"e2e_shards":{1}}}}}',
+                  toJSON(fromJSON(needs.gate.outputs.plan).version),
+                  toJSON(fromJSON(needs.gate.outputs.plan).jobs.e2e_shards)) || '' }}
+          CI_RESULTS: >-
+            {"gate":{"result":"${{ needs.gate.result }}"},
+             "policy":{"result":"${{ needs.policy.result }}"},
+             "e2e_shards":{"result":"${{ needs.e2e_shards.result }}"}}
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
