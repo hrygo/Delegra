@@ -38,8 +38,8 @@
   },
   "base": {
     "kind": "stable",
-    "ref": "v2026.1117.0",
-    "commit": "c0f132898d2a2677312d8c72096187b27a3d9a38"
+    "ref": "v2026.1202.0",
+    "commit": "1ffe1fecb0d2dab06987d89069fe502842f75d9b"
   },
   "internalPaths": [
     ".delegra/",
@@ -85,9 +85,9 @@
       "status": "active",
       "upstreamPr": "paperclipai/paperclip#17459",
       "upstreamBase": "410e5c6eedba98588a87e4104153898fb0437532",
-      "upstreamHead": "a2da61c76bbb0096baba3f6affe9b88d7257489e",
+      "upstreamHead": "a2da41c76bbb0096baba3f6affe9b88d7257489e",
       "upstreamCommits": [
-        "a2da61c76bbb0096baba3f6affe9b88d7257489e"
+        "a2da41c76bbb0096baba3f6affe9b88d7257489e"
       ],
       "commits": [
         "9ac8aa552f50f27cbc6091bd5a8e310cba4ac0ee"
@@ -97,6 +97,19 @@
       "verifiedAt": "2026-10-25",
       "retireWhen": "The accepted stable base contains the macOS remote process identity fix and signal ownership checks or patch-equivalent changes.",
       "notes": "Adds Darwin boot/start process evidence and portable timestamps. Stop and failed-launch cleanup verify live ownership, including before KILL escalation. The upstream and deployment commits have matching patch IDs."
+    },
+    {
+      "id": "native-runner-launch-timestamp-fallback",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "acc398c7fa0fab7e1246a462eb39a80db650c6b9"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-16",
+      "verifiedAt": "2026-12-03",
+      "retireWhen": "An accepted stable release supports millisecond Runner launch timestamps on both Linux and macOS while preserving the Linux launch process count.",
+      "notes": "Uses the upstream timestamp when date supports the millisecond format. Uses Node for timestamp generation when date rejects or emits that format literally."
     },
     {
       "id": "managed-claude-host-auth-boundary",
@@ -197,7 +210,8 @@
       "status": "active",
       "commits": [
         "37209390fa2de22e86b49e4ed7ab9725ef551e3c",
-        "bb7319b37f7479bb3fc55b1a3a764d2c1544e373"
+        "bb7319b37f7479bb3fc55b1a3a764d2c1544e373",
+        "d3e04b18403365b54afe72bae791fd64aa3c39e4"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-11-30",
@@ -229,8 +243,8 @@
       "owner": "hrygo",
       "reviewBy": "2026-11-30",
       "verifiedAt": "2026-10-26",
-      "retireWhen": "The accepted stable base isolates the company import/export fixture from package-registry update checks and records bounded startup failure timing with equivalent assertions.",
-      "notes": "Test-only configuration and diagnostics. Restore PAPERCLIP_UPDATE_CHECK=0 after clearing inherited Paperclip variables, capture relative output times and the last health result. Retain the original 30-second health deadline, 60-second setup bound, and import/export assertions. The CI timeout preceded listener readiness; the update query is a confirmed external dependency, not a proven sole cause."
+      "retireWhen": "The accepted stable base isolates the company import/export fixture from package-registry update checks.",
+      "notes": "The fixture sets PAPERCLIP_UPDATE_CHECK=0 after clearing inherited Paperclip variables. Startup uses upstream's per-child readiness check and deadline."
     },
     {
       "id": "model-public-reference-pricing",
@@ -244,7 +258,7 @@
       "reviewBy": "2026-11-30",
       "verifiedAt": "2026-10-26",
       "retireWhen": "The accepted upstream stable base supplies an equivalent company-level reference-rate editor and a separate estimate report for gateway and subscription usage.",
-      "notes": "The reference-rate API, estimator, and editor are retired. Migration 0452_gigantic_owl preserves the published SQL byte for byte as compatibility history. The migration executor recognizes the same hash and legacy filename receipts."
+      "notes": "The reference-rate API, estimator, and editor are retired. Migration 0500_gigantic_owl preserves the published SQL byte for byte as compatibility history. The migration executor recognizes the same hash and legacy filename receipts, including 0452_gigantic_owl."
     },
     {
       "id": "codex-structured-launch-policy",
@@ -254,7 +268,8 @@
         "0e04c1379971773c4c4ce58db19fa1ca66d25119",
         "16da63dd36a3faeffb2541183a9f50a446a5533a",
         "4c7148df2d04541a9027da0b9bed873a91da3aa9",
-        "890a5e01301d5a9c7b86e76cf1377b21d9610185"
+        "890a5e01301d5a9c7b86e76cf1377b21d9610185",
+        "e1459af7b3ddeabae55c7632f901fab7207e0093"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-11-30",
@@ -283,7 +298,8 @@
       "status": "active",
       "commits": [
         "e7fff3db1491aabd1cc45181190cd989a0e397ac",
-        "d8c777a9f8ad53b72bd9f375ec9b6822796ca400"
+        "d8c777a9f8ad53b72bd9f375ec9b6822796ca400",
+        "f43c8f3624e42e715070b687a5cc64066e80b051"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-11-30",
@@ -302,7 +318,7 @@
       "reviewBy": "2026-11-30",
       "verifiedAt": "2026-10-27",
       "retireWhen": "The accepted stable base normalizes confirmed remote optional-file absence without swallowing permission, transport, timeout or local SSH setup errors.",
-      "notes": "The managed routed home can legitimately have no auth.json. One bounded metadata probe maps only proven absence to ENOENT, preserving successful provider output and host authentication. Synthetic POSIX/transport regressions pass; no credential contents or data migration."
+      "notes": "The managed routed home can legitimately have no auth.json. The upstream read command reports proven absence by marker. Delegra keeps safeguards for symlinks, invalid paths and local SSH spawn errors."
     },
     {
       "id": "budget-allow-unknown-usage",
@@ -322,7 +338,7 @@
       "kind": "upstream-pr",
       "status": "active",
       "upstreamPr": "paperclipai/paperclip#17859",
-      "upstreamBase": "2d72f2c4c0b2f119db94ea75bd8ee8b70ed959",
+      "upstreamBase": "2d72f2c4c0b2f119db3b94ea75bd8ee8b70ed959",
       "upstreamHead": "8349ba0aa868b4f70125705dd1a729078e083ef7",
       "upstreamCommits": [
         "8349ba0aa868b4f70125705dd1a729078e083ef7"
@@ -354,8 +370,8 @@
       "owner": "hrygo",
       "reviewBy": "2026-11-30",
       "verifiedAt": "2026-10-27",
-      "retireWhen": "The first stable tag that contains paperclipai/paperclip#17865.",
-      "notes": "A Claude run that stopped on the structured error_max_turns result was still classified from auth text in its own stdout. The adapter then marked the shared AI connection unhealthy and blocked every agent on it. The gate now lets the structured stop win while the scoped token-failure markers keep the real login lane. The repair card now matches AI intents on config.ai.provider instead of the transport catalog slug, so a custom gateway connection can resolve the block. The running r11 release carries a temporary hotfix of parse.js until this patch is deployed; remove that hotfix when a release includes the patch."
+      "retireWhen": "The accepted stable base gives structured Claude max-turn stops priority over incidental login text and resolves authentication repair for custom gateway connections by AI provider.",
+      "notes": "Upstream classifies the structured max-turn result ahead of model, quota and transient errors. Delegra also excludes accidental login classification for that result. The repair card accepts config.ai.provider as a fallback for custom gateway accounts."
     },
     {
       "id": "codex-remote-trust-bypass",
@@ -494,7 +510,14 @@
         "4615dcf89b9dbdf3757366f7e5c407c4c74c79bc",
         "d264ecbfbe2a93200aa78d60fd7dd7d5f4467a46",
         "55b686887a499e649ee3fe762f5f22404759a9c9",
-        "4bfc2d74c5d707d26518a208c106e142217428b2"
+        "4bfc2d74c5d707d26518a208c106e142217428b2",
+        "7fbd52380f36a64f47a4ef6666dc6d73fa723be0",
+        "695732a69ea26f495322d3b5cff87e71f80608ec",
+        "5ca9003c8118141245b0efdc58d1a8bd2e7a1635",
+        "c99400fda7dd5085fca0c4a89d6b25caa8b43eff",
+        "1c96e4f4907bc408aaf3c70c3fa7a0720fb00178",
+        "229a132a9f54f4a3eaf995538915c6c044004ba3",
+        "dcc94b9cd072f9e5d3af2527c95af0f102b039bb"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-11-30",
@@ -867,7 +890,7 @@
       "reviewBy": "2026-12-25",
       "verifiedAt": "2026-11-25",
       "retireWhen": "An accepted upstream release provides PostgreSQL single-transaction employee expert task persistence, authContinuityDigest tracking, and real directory/scope-check adapters.",
-      "notes": "Closes hrygo/Delegra#98. Adds packages/db/src/schema/employee_expert_tasks.ts, migration 0453_employee_expert_tasks.sql, server/src/services/employee-experts-store.ts (PostgreSQL single-transaction store + real listOrgExperts/checkSessionScope/reconcileAuthContinuityDigest adapters), wires them in server/src/app.ts, enforces pre-enqueue followup re-verification, and adds rollback/reconciliation/idempotency tests."
+      "notes": "Closes hrygo/Delegra#98. PostgreSQL stores employee expert task state and auth continuity. Migration 0501_employee_expert_tasks preserves the published SQL and recognizes receipts under 0453_employee_expert_tasks. The server verifies follow-up authority again before enqueueing."
     },
     {
       "id": "delegra-employee-experts-acl-isolation",
@@ -946,7 +969,8 @@
       "kind": "fork-only",
       "status": "active",
       "commits": [
-        "8d3ca796ead6039ecf273d05da96f358e4444a78"
+        "8d3ca796ead6039ecf273d05da96f358e4444a78",
+        "38a03bae367798ac1b9c4297b1e51699b8b85d55"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-12-29",
@@ -1006,6 +1030,66 @@
       "verifiedAt": "2026-11-30",
       "retireWhen": "An accepted upstream release aligns expertZeroTrust.gatewayProxyPort default to 8443 and readTenantQuotaWatermark default quotaName to paperclip-quota.",
       "notes": "Closes Gate G-3 code-default drift from PR #111 (Refs hrygo/Delegra#73, hrygo/Delegra#76, hrygo/heluo-forge#420). Aligns expertZeroTrust.gatewayProxyPort default in types.ts from 8080 to 8443 and readTenantQuotaWatermark default quotaName in capacity-admission.ts from paperclip-tenant-quota to paperclip-quota, updates doc/DELEGRA-K8S-PRODUCTION-DEPLOYMENT.md, and adds regression unit tests."
+    },
+    {
+      "id": "native-runner-shard-verification",
+      "kind": "upstream-backport",
+      "status": "active",
+      "upstreamPr": "paperclipai/paperclip#22974",
+      "commits": [
+        "bbe4911e11315e63749b2b8c6653b9eb88d0766c"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-17",
+      "verifiedAt": "2026-12-03",
+      "retireWhen": "The accepted stable base uses the same native Runner shard selection during execution and dry-run verification.",
+      "notes": "Backports the shard selection and partition test from upstream 331e1a9fd3891b5be21d6bb1cd7edab58cd29fce. The v2026.1202.0 runner already supports sharding in release verification."
+    },
+    {
+      "id": "apps-dark-mode-sidebar-e2e",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "a4efdbc1ab95bd8fb69a4a47a5d988619d626712"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-17",
+      "verifiedAt": "2026-12-03",
+      "retireWhen": "The accepted stable base opens the workspace menu in the Apps dark-mode test or retires the spec.",
+      "notes": "Opens the workspace menu before locating Connectors on the advanced Apps route. Retains the supported navigation and connection lifecycle checks on v2026.1202.0."
+    },
+    {
+      "id": "native-recovery-archive-fixture",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "55d24c95ca75f19855d6c02310d393b9324c60d8"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-17",
+      "verifiedAt": "2026-12-03",
+      "retireWhen": "The accepted stable base verifies archived authority epochs inside the retired continuity history.",
+      "notes": "Aligns the guarded same-task replacement test with the upstream archive contract. It checks the archived Runner state's digest and retained semantic inputs and verifies that the fresh root has no retired authority epochs."
+    },
+    {
+      "id": "ai-repair-catalog-and-gateway-matching",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "0e0d9ba6fcfc10b226fb4cb0a7f2d7ae7f22a093"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-17",
+      "verifiedAt": "2026-12-03",
+      "retireWhen": "The accepted stable base resolves AI repair by catalog identity and supports the provider alias used by Delegra custom gateway accounts.",
+      "notes": "Uses the upstream catalog identity for Copilot and other managed accounts. The Delegra provider fallback still resolves a repair intent when a custom gateway uses a transport catalog slug."
+    }
+  ],
+  "previousStableBases": [
+    {
+      "kind": "stable",
+      "ref": "v2026.1117.0",
+      "commit": "c0f132898d2a2677312d8c72096187b27a3d9a38"
     }
   ]
 }

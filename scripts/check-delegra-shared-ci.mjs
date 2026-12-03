@@ -52,7 +52,7 @@ if (!acceptedSources.includes(plannerPin) && !sameStableInputs) {
 
 // The fork snapshot is resolved in hrygo/Delegra, while its planner inputs
 // are fetched only from an accepted commit in paperclipai/paperclip.
-const mirrorRefs = ['origin/master', 'master'].filter(ref => gitCheck(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]));
+const mirrorRefs = ['refs/remotes/upstream/master', 'origin/master', 'master'].filter(ref => gitCheck(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]));
 if (mirrorRefs.length === 0) {
   console.warn('Skipping the routing provenance check: no master mirror ref is available');
 } else if (!mirrorRefs.some(ref => gitCheck(['merge-base', '--is-ancestor', plannerPin, ref]))) {

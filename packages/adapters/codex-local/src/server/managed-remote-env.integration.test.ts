@@ -124,10 +124,19 @@ describe("managed remote environment wiring", () => {
     await testEnvironment({ companyId: "unit-company", adapterType: "codex_local", config: config(), executionTarget: target } as never);
     expect(order).toEqual(["restore", "cleanup"]);
     order.length = 0;
-    prepareRuntime.mockResolvedValue({ workspaceRemoteDir: remoteCwd, assetDirs: { home: `${remoteCwd}/.paperclip-runtime/codex/home` }, restoreWorkspace: async () => { throw new Error("restore failure"); } });
-    const result = await testEnvironment({ companyId: "unit-company", adapterType: "codex_local", config: config(), executionTarget: target } as never);
-    expect(order).toEqual([]);
-    expect(result.checks.some(check => check.code === "codex_managed_remote_env_retained")).toBe(true);
+    const restoreFailure = new Error("restore failure");
+    prepareRuntime.mockResolvedValue({
+      workspaceRemoteDir: remoteCwd,
+      assetDirs: { home: `${remoteCwd}/.paperclip-runtime/codex/home` },
+      restoreWorkspace: async () => {
+        order.push("restore");
+        throw restoreFailure;
+      },
+    });
+    await expect(testEnvironment({
+      companyId: "unit-company", adapterType: "codex_local", config: config(), executionTarget: target,
+    } as never)).rejects.toBe(restoreFailure);
+    expect(order).toEqual(["restore"]);
   });
 
   it("keeps preflight failure primary even when cleanup transport also throws", async () => {

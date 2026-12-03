@@ -24,9 +24,9 @@ export function resolveClaudeModel(
 export const type = "claude_local";
 
 export function claudeLocalReasoningEffortsForModel(model: string): readonly string[] {
-  const id = model.trim().replace(/\[1m\]$/, "").replace(/^(?:(?:us|eu|apac|global)\.)?anthropic\./, "");
+  const id = model.trim().replace(/\[1m\]$/, "").replace(/^(?:(?:us|eu|apac|global|jp|au)\.)?anthropic\./, "");
   if (/^claude-haiku-/.test(id)) return [];
-  if (/^claude-(?:opus-5(?:-5)?|opus-4-[78]|sonnet-5(?:-5)?|fable-5(?:-1)?)$/.test(id)) {
+  if (/^claude-(?:opus-5(?:-5)?|opus-4-[78]|sonnet-5(?:-5)?|fable-5(?:-[12])?)$/.test(id)) {
     return ["low", "medium", "high", "xhigh", "max"];
   }
   if (/^claude-(?:opus|sonnet)-4-6(?:-v1)?$/.test(id)) return ["low", "medium", "high", "max"];
@@ -40,16 +40,18 @@ export const SANDBOX_INSTALL_COMMAND = "npm install -g @anthropic-ai/claude-code
 // first, by decreasing capability, then older releases grouped by family. The server applies the
 // same order to discovered models (server/model-order.ts); the picker keeps it.
 export const models = [
-  { id: "claude-fable-5-1", label: "Claude Fable 5.1" },
+  { id: "claude-fable-5-2", label: "Claude Fable 5.2" },
   { id: "claude-mythos-5", label: "Claude Mythos 5" },
   { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
   { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
   { id: "claude-haiku-4-5", label: "Claude Haiku 4.5" },
+  { id: "claude-fable-5-1", label: "Claude Fable 5.1" },
   { id: "claude-fable-5", label: "Claude Fable 5" },
   { id: "claude-opus-5", label: "Claude Opus 5" },
   { id: "claude-opus-4-8", label: "Claude Opus 4.8" },
   { id: "claude-opus-4-7", label: "Claude Opus 4.7" },
   { id: "claude-opus-4-6", label: "Claude Opus 4.6" },
+  { id: "claude-opus-4-5", label: "Claude Opus 4.5" },
   { id: "claude-sonnet-5", label: "Claude Sonnet 5" },
   { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6" },
   { id: "claude-sonnet-4-5", label: "Claude Sonnet 4.5" },
@@ -97,6 +99,7 @@ Notes:
 - Safety profile workspace-build keeps Bash, Read/Glob/Grep and Edit/Write for builds under Claude's own sandbox (macOS Seatbelt or the CLI's supported platform sandbox). Sandbox failure and unsandboxed retries are forbidden. candidate-review exposes only Read/Glob/Grep. These profiles disable user/project/local settings and automatic skill discovery; selected full skill sources are explicitly readable, with their resolved sources, prompt-cache parent and actual Git metadata write-denied. Managed policy settings still apply.
 - Safety profiles enable no runtime MCP, browser or general network tools. Sandboxed Bash keeps a strict network allowlist; workspace-build admits only the package registries a locked install needs (registry.npmjs.org, registry.npmmirror.com) and candidate-review admits none. Neither profile allows Unix sockets or local binding. The Claude provider connection is unchanged; this is command sandboxing, not a network sandbox around the provider process. Final text is saved by the host; no native finish tool is implied. Selected skills are described with exact Read paths. Any other network or special-tool need requires a separately designed and admitted policy.
 - Test and execute use the same safety-policy builder and minimum CLI version. A successful hello probe establishes only provider readiness, not positive/negative tool-boundary or product qualification. Qualify workspace writes, outside-write denial, Git/prompt/skill protection and network denial on the actual task checkout before assigning build work.
+- Claude Fable 5.2 uses model ID \`claude-fable-5-2\` (Bedrock: \`global.anthropic.claude-fable-5-2\`) and requires Claude Code v2.1.321 or later.
 - Claude Opus 5.5 uses model ID \`claude-opus-5-5\` and requires Claude Code v2.1.280 or later.
 - Claude Sonnet 5.5 uses model ID \`claude-sonnet-5-5\` and requires Claude Code v2.1.284 or later.
 - filesystemScope and networkScope are spawn-level confinement and are orthogonal to Claude permission flags. Both require Bubblewrap on the host and explicit engine="cli"; default or explicit ACP is rejected because ACP confinement is not yet supported. networkScope="allowlist" injects HTTP_PROXY/HTTPS_PROXY for the CLI while its private network namespace blocks direct sockets, so every required provider/API hostname must be listed explicitly.

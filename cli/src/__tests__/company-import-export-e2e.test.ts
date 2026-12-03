@@ -124,6 +124,7 @@ function createBasePaperclipEnv(options: TestPaperclipEnv) {
     }
   }
 
+  env.PAPERCLIP_UPDATE_CHECK = "0";
   env.PAPERCLIP_CONFIG = options.configPath;
   env.PAPERCLIP_HOME = options.paperclipHome;
   env.PAPERCLIP_INSTANCE_ID = options.instanceId;
