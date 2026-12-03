@@ -1026,6 +1026,19 @@
       "verifiedAt": "2026-12-03",
       "retireWhen": "The accepted stable base uses the same native Runner shard selection during execution and dry-run verification.",
       "notes": "Backports the shard selection and partition test from upstream 331e1a9fd3891b5be21d6bb1cd7edab58cd29fce. The v2026.1202.0 runner already supports sharding in release verification."
+    },
+    {
+      "id": "apps-dark-mode-sidebar-e2e",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "a4efdbc1ab95bd8fb69a4a47a5d988619d626712"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-17",
+      "verifiedAt": "2026-12-03",
+      "retireWhen": "The accepted stable base opens the workspace menu in the Apps dark-mode test or retires the spec.",
+      "notes": "Opens the workspace menu before locating Connectors on the advanced Apps route. Retains the supported navigation and connection lifecycle checks on v2026.1202.0."
     }
   ],
   "previousStableBases": [
