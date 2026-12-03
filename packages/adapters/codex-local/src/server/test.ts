@@ -97,21 +97,19 @@ async function prepareCodexHelloProbe(input: {
   command: string;
   args: string[];
   env: Record<string, string>;
-  cleanup: () => Promise<boolean>;
+  cleanup: () => Promise<void>;
 }> {
   if (input.target?.kind === "remote" && input.target.transport === "ssh" && input.target.spec.useHostAuth === true) {
-    return { command: input.command, args: input.args, env: { ...input.env }, cleanup: async () => true };
+    return { command: input.command, args: input.args, env: { ...input.env }, cleanup: async () => {} };
   }
   let preparedRuntime: Awaited<ReturnType<typeof prepareAdapterExecutionTargetRuntime>> | null = null;
   let preparedRuntimeWorkspaceLocalDir: string | null = null;
   let probeHomeLocalDir: string | null = null;
 
   const cleanup = async () => {
-    let restored = true;
     try {
       await preparedRuntime?.restoreWorkspace();
     } catch (error) {
-      restored = false;
       if (input.managedAiConnection) throw error;
     } finally {
       if (preparedRuntimeWorkspaceLocalDir) {
@@ -121,7 +119,6 @@ async function prepareCodexHelloProbe(input: {
         await fs.rm(probeHomeLocalDir, { recursive: true, force: true }).catch(() => {});
       }
     }
-    return restored;
   };
 
   if (input.targetIsRemote && !input.probeApiKey) {
@@ -627,7 +624,8 @@ export async function testEnvironment(
             });
           }
         } finally {
-          managedRemoteRestoreSucceeded = await preparedProbe.cleanup();
+          await preparedProbe.cleanup();
+          managedRemoteRestoreSucceeded = true;
         }
       }
     }
