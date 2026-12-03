@@ -131,27 +131,17 @@ function sourceSlugForConnection(
   return source && getAppStoreDefinition(source) ? source : `connection:${connection.id}`;
 }
 
-// An AI intent names the provider it needs, while a custom gateway connection
-// carries its transport's catalog slug (a local Messages/Responses proxy stores
-// "local"). Comparing catalog slugs can therefore never match for a gateway, so
-// the provider is the only identity an AI intent can be resolved against.
-function aiProviderForConnection(connection: ToolConnection): string | null {
-  const ai = connection.config?.ai;
-  if (!ai || typeof ai !== "object" || Array.isArray(ai)) return null;
-  const provider = (ai as { provider?: unknown }).provider;
-  return typeof provider === "string" && provider.length > 0 ? provider : null;
-}
-
 function connectionMatchesIntent(
   connection: ToolConnection,
   payload: { purpose?: "ai" | "channel"; serviceSlug: string },
   applications: ReadonlyMap<string, ToolApplication>,
 ) {
-  if (payload.purpose === "ai") {
-    return connection.connectionPurpose === "ai"
-      && aiProviderForConnection(connection) === payload.serviceSlug;
-  }
-  return sourceSlugForConnection(connection, applications) === payload.serviceSlug;
+  if (payload.purpose === "ai" && connection.connectionPurpose !== "ai") return false;
+  if (sourceSlugForConnection(connection, applications) === intentCatalogSlug(payload)) return true;
+
+  // A custom gateway uses its transport's catalog slug. AI repair can name
+  // the provider whose account is configured through that gateway.
+  return payload.purpose === "ai" && text(record(connection.config?.ai)?.provider) === payload.serviceSlug;
 }
 
 
