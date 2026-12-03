@@ -323,7 +323,7 @@
       "kind": "upstream-pr",
       "status": "active",
       "upstreamPr": "paperclipai/paperclip#17859",
-      "upstreamBase": "2d72f2c4c0b2f119db94ea75bd8ee8b70ed959",
+      "upstreamBase": "2d72f2c4c0b2f119db3b94ea75bd8ee8b70ed959",
       "upstreamHead": "8349ba0aa868b4f70125705dd1a729078e083ef7",
       "upstreamCommits": [
         "8349ba0aa868b4f70125705dd1a729078e083ef7"
