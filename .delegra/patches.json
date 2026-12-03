@@ -1039,6 +1039,19 @@
       "verifiedAt": "2026-12-03",
       "retireWhen": "The accepted stable base opens the workspace menu in the Apps dark-mode test or retires the spec.",
       "notes": "Opens the workspace menu before locating Connectors on the advanced Apps route. Retains the supported navigation and connection lifecycle checks on v2026.1202.0."
+    },
+    {
+      "id": "native-recovery-archive-fixture",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "55d24c95ca75f19855d6c02310d393b9324c60d8"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-17",
+      "verifiedAt": "2026-12-03",
+      "retireWhen": "The accepted stable base verifies archived authority epochs inside the retired continuity history.",
+      "notes": "Aligns the guarded same-task replacement test with the upstream archive contract. It checks the archived Runner state's digest and retained semantic inputs and verifies that the fresh root has no retired authority epochs."
     }
   ],
   "previousStableBases": [
