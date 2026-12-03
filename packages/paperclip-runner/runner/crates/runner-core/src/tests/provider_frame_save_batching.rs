@@ -8,6 +8,8 @@ fn frame_test_state() -> CodexProviderState {
             provider_version: "1.18.34".to_owned(),
             command: PathBuf::from("node"),
             args: Vec::new(),
+            launch_policy: None,
+            include_collaboration_mode_instructions: None,
             cwd: std::env::current_dir()
                 .unwrap()
                 .to_string_lossy()
