@@ -356,7 +356,7 @@
       "reviewBy": "2026-11-30",
       "verifiedAt": "2026-10-27",
       "retireWhen": "The accepted stable base gives structured Claude max-turn stops priority over incidental login text and resolves authentication repair for custom gateway connections by AI provider.",
-      "notes": "Upstream classifies the structured max-turn result ahead of model, quota and transient errors. Delegra also excludes accidental login classification for that result. The repair card matches AI intents on config.ai.provider so a custom gateway connection can resolve the block."
+      "notes": "Upstream classifies the structured max-turn result ahead of model, quota and transient errors. Delegra also excludes accidental login classification for that result. The repair card accepts config.ai.provider as a fallback for custom gateway accounts."
     },
     {
       "id": "codex-remote-trust-bypass",
@@ -1052,6 +1052,19 @@
       "verifiedAt": "2026-12-03",
       "retireWhen": "The accepted stable base verifies archived authority epochs inside the retired continuity history.",
       "notes": "Aligns the guarded same-task replacement test with the upstream archive contract. It checks the archived Runner state's digest and retained semantic inputs and verifies that the fresh root has no retired authority epochs."
+    },
+    {
+      "id": "ai-repair-catalog-and-gateway-matching",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "0e0d9ba6fcfc10b226fb4cb0a7f2d7ae7f22a093"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-17",
+      "verifiedAt": "2026-12-03",
+      "retireWhen": "The accepted stable base resolves AI repair by catalog identity and supports the provider alias used by Delegra custom gateway accounts.",
+      "notes": "Uses the upstream catalog identity for Copilot and other managed accounts. The Delegra provider fallback still resolves a repair intent when a custom gateway uses a transport catalog slug."
     }
   ],
   "previousStableBases": [
