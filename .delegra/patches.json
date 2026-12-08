@@ -1083,6 +1083,19 @@
       "verifiedAt": "2026-12-03",
       "retireWhen": "The accepted stable base resolves AI repair by catalog identity and supports the provider alias used by Delegra custom gateway accounts.",
       "notes": "Uses the upstream catalog identity for Copilot and other managed accounts. The Delegra provider fallback still resolves a repair intent when a custom gateway uses a transport catalog slug."
+    },
+    {
+      "id": "kubernetes-termination-and-codex-checkpoint-compatibility",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "00937243589e575b9b338df4c2c245bdac6d8882"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-22",
+      "verifiedAt": "2026-12-08",
+      "retireWhen": "The accepted stable base confirms Kubernetes allocation and Pod absence before returning termination receipts and accepts validated Codex v1 launch-policy driver checkpoints.",
+      "notes": "Plugin unit suite 316 tests, Codex launch policy 10 tests and server checkpoint identity 12 focused tests pass. Six real K3s release/destroy cases pass with delayed Pod shutdown. Plugin and Runner TypeScript compilation pass. Complete server typecheck exceeded the 4GB host resource budget and was stopped; CI and two-turn model acceptance remain pending. This does not retroactively certify old cleanup-success leases or implement stop-and-retain."
     }
   ],
   "previousStableBases": [
