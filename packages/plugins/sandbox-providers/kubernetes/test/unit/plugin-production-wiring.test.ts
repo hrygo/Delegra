@@ -168,6 +168,11 @@ describe("Kubernetes plugin production wiring", () => {
     );
     expect(getWarmPoolMetricsSnapshot().claimCount).toBe(beforeClaims + 1);
 
+    // Model the API's post-deletion observations rather than leaving Ready forever.
+    (h.clients.custom as { getNamespacedCustomObject: ReturnType<typeof vi.fn> }).getNamespacedCustomObject
+      .mockRejectedValue(Object.assign(new Error("not found"), { code: 404 }));
+    (h.clients.core as { readNamespacedPod: ReturnType<typeof vi.fn> }).readNamespacedPod
+      .mockRejectedValue(Object.assign(new Error("not found"), { code: 404 }));
     // Release must perform strictly one-way destruction of both SandboxClaim and Sandbox CR.
     await plugin.definition.onEnvironmentReleaseLease!({
       driverKey: "kubernetes",

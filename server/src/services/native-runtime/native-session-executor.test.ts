@@ -4599,6 +4599,26 @@ describe("split durable provider checkpoint identity", () => {
     },
   );
 
+  it("reads the versioned Codex launch-policy driver from a previous-release checkpoint", () => {
+    const policy = JSON.parse(readFileSync(new URL("../../../../packages/paperclip-runner/test/fixtures/codex-launch-policy-unicode.json", import.meta.url), "utf8")).policy;
+    const providerState = {
+      schema: "paperclip.runner.codex-provider-state.v1", lifecycle: "prepared",
+      config: { provider: "codex", driver: "codex_app_server_launch_policy_v1", launchPolicy: policy },
+      threadId: "preserved-thread", providerSessionId: null,
+      activeProviderTurnId: null, ambiguousTurnStartPending: false,
+    };
+    const read = (state: unknown) => providerSessionIdentityFromDurableProviderState({
+      execution: execution({ kind: "codex" }, "codex_app_server"), providerState: state,
+    });
+    expect(read(providerState).providerSessionId).toBe("preserved-thread");
+    for (const invalid of [
+      { ...providerState, activeProviderTurnId: "still-running" },
+      { ...providerState, config: { ...providerState.config, launchPolicy: null } },
+      { ...providerState, config: { ...providerState.config, driver: "codex_app_server_launch_policy_v2" } },
+      { ...providerState, config: { ...providerState.config, provider: "opencode" } },
+    ]) expect(read(invalid).providerSessionId).toBeNull();
+  });
+
   it("rejects active or scope-conflicting provider state", () => {
     const profileDigest = `sha256:${"a".repeat(64)}`;
     const acpxExecution = execution(

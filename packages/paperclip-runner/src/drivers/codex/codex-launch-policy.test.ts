@@ -2,9 +2,21 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { createIsolatedCodexAppServerLaunch } from "./codex-security-config.js";
 import { codexLaunchPolicyConfig, codexLaunchPolicyProfiles, checkCodexLaunchConfiguration,
-  frozenCodexLookupToken, restoreFrozenCodexLaunchContext, canonicalCodexLaunchJson, codexLaunchDigest, validateCodexLaunchPolicy } from "./codex-launch-policy.js";
+  frozenCodexLookupToken, restoreFrozenCodexLaunchContext, canonicalCodexLaunchJson, codexLaunchDigest, validateCodexLaunchPolicy, codexDurableDriverMatches } from "./codex-launch-policy.js";
 
 describe("bounded Codex launch policy", () => {
+  it("recognizes saved logical and versioned drivers without accepting malformed policy or unknown versions", () => {
+    const policy = createIsolatedCodexAppServerLaunch({ PATH: "/usr/bin" }).launchPolicy;
+    expect(codexDurableDriverMatches("codex_app_server", undefined)).toBe(true);
+    expect(codexDurableDriverMatches("codex_app_server_launch_policy_v1", policy)).toBe(true);
+    for (const invalid of [null, undefined, {}, { ...policy, schema: "unknown" },
+      { ...policy, shellEnvironmentPolicy: { ...policy.shellEnvironmentPolicy, set: { GH_TOKEN: "not-allowed" } } }]) {
+      expect(codexDurableDriverMatches("codex_app_server_launch_policy_v1", invalid)).toBe(false);
+    }
+    expect(codexDurableDriverMatches("codex_app_server_launch_policy_v2", policy)).toBe(false);
+    expect(codexDurableDriverMatches("opencode_server", policy)).toBe(false);
+  });
+
   it("shares canonical UTF-8 bytes and namespace with the native owner fixture", () => {
     for (const [name, native] of [["codex-launch-policy-unicode.json", process.platform !== "win32"],
       ["codex-launch-policy-unicode-windows.json", process.platform === "win32"]] as const) {

@@ -1,3 +1,4 @@
+import { codexDurableDriverMatches } from "../../vendor/paperclip-runner/index.js";
 import { currentControllerProcess } from "../controller-process-identity.js";
 import { settleReattachRun } from "../heartbeat/run-admission.js";
 import { remoteRecoveryLeaseMismatch } from "./remote-recovery-lease-mismatch.js";
@@ -8156,7 +8157,9 @@ export function providerSessionIdentityFromDurableProviderState(input: {
         state.activeProviderTurnId !== null ||
         state.ambiguousTurnStartPending === true ||
         config.provider !== input.execution.provider.kind ||
-        config.driver !== expectedDriver
+        !(input.execution.provider.kind === "codex"
+          ? codexDurableDriverMatches(config.driver, config.launchPolicy)
+          : config.driver === expectedDriver)
       ) {
         return emptyIdentity();
       }

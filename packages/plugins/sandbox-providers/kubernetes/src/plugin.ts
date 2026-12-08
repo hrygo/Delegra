@@ -6,6 +6,7 @@ import type {
   PluginEnvironmentExecuteParams,
   PluginEnvironmentExecuteResult,
   PluginEnvironmentLease,
+  PluginEnvironmentTerminationReceipt,
   PluginEnvironmentProbeParams,
   PluginEnvironmentProbeResult,
   PluginEnvironmentRealizeWorkspaceParams,
@@ -62,6 +63,7 @@ import {
 } from "./pod-exec.js";
 import { performSyncIn, performSyncOut, type PodStreamExec } from "./file-sync.js";
 import { checkLeaseResumable, destroyLeaseResources } from "./lease-lifecycle.js";
+import { confirmLeaseTermination } from "./lease-termination.js";
 import {
   appendNetworkEgressDenyHint,
   createScopedNetworkEgressPolicyOrReleaseWorkload,
@@ -955,7 +957,7 @@ const plugin = definePlugin({
 
   async onEnvironmentReleaseLease(
     params: PluginEnvironmentReleaseLeaseParams,
-  ): Promise<void> {
+  ): Promise<PluginEnvironmentTerminationReceipt | void> {
     if (!params.providerLeaseId) return;
     const config = kubernetesProviderConfigSchema.parse(params.config);
     const namespace =
@@ -990,6 +992,11 @@ const plugin = definePlugin({
         ? params.leaseMetadata.secretName
         : null;
 
+    const confirmTermination = () => confirmLeaseTermination(clients, {
+      namespace, providerLeaseId: params.providerLeaseId!, backend: leaseBackend,
+      sandboxApiVersion, podName, sandboxClaimName,
+    });
+
     // Drop per-lease in-memory state associated with THIS lease only.
     uploadInterceptorsByLease.delete(params.providerLeaseId);
     readySandboxesByLease.delete(params.providerLeaseId);
@@ -1005,7 +1012,7 @@ const plugin = definePlugin({
         secretName,
         sandboxApiVersion,
       });
-      return;
+      return confirmTermination();
     }
 
     const releaseOrchestrator =
@@ -1021,11 +1028,12 @@ const plugin = definePlugin({
         ?? (err as { code?: number; statusCode?: number }).statusCode;
       if (code !== 404) throw err;
     }
+    return confirmTermination();
   },
 
   async onEnvironmentDestroyLease(
     params: PluginEnvironmentDestroyLeaseParams,
-  ): Promise<void> {
+  ): Promise<PluginEnvironmentTerminationReceipt | void> {
     if (!params.providerLeaseId) return;
     const config = kubernetesProviderConfigSchema.parse(params.config);
     const namespace =
@@ -1064,6 +1072,11 @@ const plugin = definePlugin({
     });
     const clients = makeKubeClients(kc);
 
+    const confirmTermination = () => confirmLeaseTermination(clients, {
+      namespace, providerLeaseId: params.providerLeaseId!, backend: leaseBackend,
+      sandboxApiVersion, podName, sandboxClaimName,
+    });
+
     if (sandboxClaimName) {
       await destroyClaimedSandbox(clients, {
         namespace,
@@ -1073,7 +1086,7 @@ const plugin = definePlugin({
         secretName: secretName || null,
         sandboxApiVersion,
       });
-      return;
+      return confirmTermination();
     }
 
     // Forcibly delete everything acquireLease created (Sandbox CR / Job, pod,
@@ -1086,6 +1099,7 @@ const plugin = definePlugin({
       podName,
       secretName,
     });
+    return confirmTermination();
   },
 
   async onEnvironmentExecute(
