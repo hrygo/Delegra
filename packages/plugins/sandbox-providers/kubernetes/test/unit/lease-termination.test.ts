@@ -49,6 +49,16 @@ describe("lease termination observation", () => {
     await expect(confirm(c, { sandboxClaimName: "claim" })).rejects.toThrow("kubernetes_termination_unconfirmed");
   });
 
+  it("skips the Pod list while a producer or remembered Pod still exists", async () => {
+    const c = clients();
+    c.custom.getNamespacedCustomObject.mockImplementation(async ({ plural }) => {
+      if (plural === "sandboxclaims") return { metadata: { deletionTimestamp: new Date() } };
+      throw missing();
+    });
+    await expect(confirm(c, { sandboxClaimName: "claim" })).rejects.toThrow("kubernetes_termination_unconfirmed");
+    expect(c.core.listNamespacedPod).not.toHaveBeenCalled();
+  });
+
   it("reads every Pod-list page and ignores unrelated spare Pods", async () => {
     const c = clients();
     c.core.listNamespacedPod.mockImplementation(async ({ _continue }) => _continue
@@ -64,6 +74,18 @@ describe("lease termination observation", () => {
       ? { items: [{ metadata: { labels: { "agents.x-k8s.io/sandbox-name": "old" } } }] }
       : { items: [], metadata: { _continue: "second-page" } });
     await expect(confirm(c)).rejects.toThrow("kubernetes_termination_unconfirmed");
+  });
+
+  it("stops Pod pagination as soon as an associated Pod is found", async () => {
+    const c = clients();
+    c.core.listNamespacedPod.mockImplementation(async ({ _continue }) => _continue
+      ? { items: [{ metadata: { name: "unexpected-page" } }] }
+      : { items: [{ metadata: { labels: { "agents.x-k8s.io/sandbox-name": "old" } } }], metadata: { _continue: "second-page" } });
+    await expect(confirm(c)).rejects.toThrow("kubernetes_termination_unconfirmed");
+    expect(c.core.listNamespacedPod).toHaveBeenCalled();
+    expect(c.core.listNamespacedPod).not.toHaveBeenCalledWith(
+      expect.objectContaining({ _continue: "second-page" }), expect.anything(),
+    );
   });
 
   it.each([403, 500])("keeps API failure %s as failure", async code => {

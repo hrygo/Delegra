@@ -3,6 +3,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { PluginEnvironmentTerminationReceipt } from "@paperclipai/plugin-sdk";
 import type { KubeClients } from "./kube-client.js";
 import { isKubeNotFoundError } from "./lease-lifecycle.js";
+import {
+  SANDBOX_CLAIMS_PLURAL,
+  SANDBOX_EXTENSIONS_GROUP,
+  SANDBOX_EXTENSIONS_VERSION,
+} from "./sandbox-claim-orchestrator.js";
 import { extractSandboxVersion, type SandboxCrApiVersion } from "./sandbox-cr-orchestrator.js";
 
 export interface LeaseTerminationInput {
@@ -73,8 +78,8 @@ export async function confirmLeaseTermination(
             namespace: input.namespace, plural: "sandboxes", name: input.providerLeaseId,
           }, options)),
         input.sandboxClaimName ? exists(() => clients.custom.getNamespacedCustomObject({
-          group: "extensions.agents.x-k8s.io", version: "v1beta1", namespace: input.namespace,
-          plural: "sandboxclaims", name: input.sandboxClaimName!,
+          group: SANDBOX_EXTENSIONS_GROUP, version: SANDBOX_EXTENSIONS_VERSION, namespace: input.namespace,
+          plural: SANDBOX_CLAIMS_PLURAL, name: input.sandboxClaimName!,
         }, options)) : false,
         input.podName ? exists(() => clients.core.readNamespacedPod({
           namespace: input.namespace, name: input.podName!,
@@ -82,16 +87,18 @@ export async function confirmLeaseTermination(
       ]);
       let associatedPodExists = namedPodExists;
       let next: string | undefined;
-      do {
-        // Owner references also find warm-pool Pods without per-run labels and
-        // Job retries that are not the single Pod remembered in lease metadata.
-        const page = await clients.core.listNamespacedPod({
-          namespace: input.namespace, limit: 200, _continue: next,
-        }, options);
-        if (!Array.isArray(page.items)) throw new Error("kubernetes_termination_observation_invalid");
-        associatedPodExists ||= page.items.some(pod => belongsToLease(pod, input));
-        next = page.metadata?._continue;
-      } while (next && !controller.signal.aborted);
+      if (!workloadExists && !claimExists && !associatedPodExists) {
+        do {
+          // Owner references also find warm-pool Pods without per-run labels and
+          // Job retries that are not the single Pod remembered in lease metadata.
+          const page = await clients.core.listNamespacedPod({
+            namespace: input.namespace, limit: 200, _continue: next,
+          }, options);
+          if (!Array.isArray(page.items)) throw new Error("kubernetes_termination_observation_invalid");
+          associatedPodExists ||= page.items.some(pod => belongsToLease(pod, input));
+          next = page.metadata?._continue;
+        } while (next && !associatedPodExists && !controller.signal.aborted);
+      }
       if (!controller.signal.aborted && !workloadExists && !claimExists && !associatedPodExists) {
         return { providerLeaseId: input.providerLeaseId, state: "destroyed" };
       }
