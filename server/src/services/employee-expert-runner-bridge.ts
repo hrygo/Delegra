@@ -3,6 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { agents, agentTaskSessions, employeeExpertTasks, heartbeatRuns, issueThreadInteractions, issues, type Db } from "@paperclipai/db";
 import { issueService } from "./issues.js";
 import { buildHeartbeatRunIssueComment } from "./heartbeat-run-summary.js";
+import { logger } from "../middleware/logger.js";
 import {
   EmployeeExpertsError,
   type EmployeeExpertTaskRecord,
@@ -254,8 +255,6 @@ export function buildPrivateExpertRunContextSnapshot(input: {
  */
 export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridgeDeps) {
   const now = deps.now ?? (() => Date.now());
-  // Runs whose gateway lease this process minted, so terminal settlement can revoke it.
-  const issuedGatewayLeaseRuns = new Set<string>();
 
   async function dispatchRun(request: DispatchRunRequest): Promise<{ runId: string }> {
     const { task, intent, executionContext, reuseRefSnapshots } = request;
@@ -308,6 +307,7 @@ export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridg
 
     const contextSnapshot = buildPrivateExpertRunContextSnapshot({ task, assembled, isolationBinding: request.isolationBinding });
     const plannedRunId = deps.acquireGatewayLease ? randomUUID() : undefined;
+    let gatewayLeaseIssued = false;
     if (plannedRunId) {
       const lease = await deps.acquireGatewayLease!({
         task,
@@ -320,7 +320,7 @@ export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridg
         contextSnapshot.expertGatewayProxySessionToken = lease.sessionToken;
         contextSnapshot.expertGatewayLeaseExpiresAt = lease.leaseExpiresAt;
         contextSnapshot.expertGatewayRunGeneration = intent.runGeneration;
-        issuedGatewayLeaseRuns.add(plannedRunId);
+        gatewayLeaseIssued = true;
       }
     }
     try {
@@ -338,7 +338,7 @@ export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridg
       });
     } catch (error) {
       // No run row will reference this lease; retire it now instead of waiting for TTL.
-      if (plannedRunId && deps.revokeGatewayRun && issuedGatewayLeaseRuns.delete(plannedRunId)) {
+      if (plannedRunId && gatewayLeaseIssued && deps.revokeGatewayRun) {
         await Promise.resolve(deps.revokeGatewayRun(plannedRunId, "cancelled")).catch(() => undefined);
       }
       throw error;
@@ -361,7 +361,6 @@ export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridg
         failures.push(error);
       }
     }
-    issuedGatewayLeaseRuns.delete(runId);
     if (failures.length > 0) throw failures[0];
   }
 
@@ -370,6 +369,10 @@ export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridg
   ): Promise<EmployeeExpertTaskRecord> {
     const sources = filterAuthorizedSources(input.sources);
     const artifacts = filterAuthorizedArtifacts(input.artifacts);
+
+    if (deps.revokeGatewayRun) {
+      await deps.revokeGatewayRun(input.runId, input.outcome === "cancelled" ? "cancelled" : "expired");
+    }
 
     const updated = await deps.store.publishTaskResult({
       taskId: input.taskId,
@@ -390,12 +393,6 @@ export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridg
       now,
     });
 
-    if (deps.revokeGatewayRun && issuedGatewayLeaseRuns.delete(input.runId)) {
-      // Terminal settlement retires the gateway lease eagerly; the TTL remains
-      // the backstop if this process dies before reconciliation.
-      await Promise.resolve(deps.revokeGatewayRun(input.runId, "expired")).catch(() => undefined);
-    }
-
     return updated;
   }
 
@@ -413,74 +410,81 @@ export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridg
         error: heartbeatRuns.error,
       })
       .from(employeeExpertTasks)
-      .innerJoin(heartbeatRuns, sql`${heartbeatRuns.id}::text = ${employeeExpertTasks.runId}`)
+      .innerJoin(heartbeatRuns, and(
+        eq(heartbeatRuns.id, sql`case when ${employeeExpertTasks.runId} ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' then ${employeeExpertTasks.runId}::uuid end`),
+        eq(employeeExpertTasks.orgId, sql`${heartbeatRuns.companyId}::text`),
+      ))
       .where(and(
         inArray(employeeExpertTasks.status, ["queued", "running"]),
         inArray(heartbeatRuns.status, ["succeeded", "failed", "timed_out", "cancelled", "interrupted"]),
       ));
 
     for (const row of terminalRuns) {
-      const task = await deps.store.findTaskById(row.taskId);
-      if (!task || task.runId !== row.runId || task.runGeneration !== row.runGeneration) continue;
-      const intent = (await deps.store.listDispatchIntents(task.taskId)).find((candidate) =>
-        candidate.runGeneration === row.runGeneration
-        && candidate.status === "dispatched"
-        && candidate.kind !== "cancel",
-      );
-      if (!intent || intent.kind === "cancel") continue;
+      try {
+        const task = await deps.store.findTaskById(row.taskId);
+        if (!task || task.runId !== row.runId || task.runGeneration !== row.runGeneration || task.cancelRequested) continue;
+        const intent = (await deps.store.listDispatchIntents(task.taskId)).find((candidate) =>
+          candidate.runGeneration === row.runGeneration
+          && candidate.status === "dispatched"
+          && candidate.kind !== "cancel",
+        );
+        if (!intent || intent.kind === "cancel") continue;
 
-      const resultJson = row.resultJson && typeof row.resultJson === "object" && !Array.isArray(row.resultJson)
-        ? row.resultJson as Record<string, unknown>
-        : {};
-      const nativeResult = resultJson.nativeResult;
-      const baseResult = nativeResult && typeof nativeResult === "object" && !Array.isArray(nativeResult)
-        ? nativeResult
-        : { summary: buildHeartbeatRunIssueComment(resultJson) };
-      const pendingQuestions = row.runStatus === "succeeded" && row.issueId
-        ? await deps.db.select({
-            id: issueThreadInteractions.id,
-            title: issueThreadInteractions.title,
-            summary: issueThreadInteractions.summary,
-            payload: issueThreadInteractions.payload,
-          }).from(issueThreadInteractions).where(and(
-            eq(issueThreadInteractions.companyId, row.companyId),
-            eq(issueThreadInteractions.issueId, row.issueId),
-            eq(issueThreadInteractions.sourceRunId, row.runId),
-            eq(issueThreadInteractions.kind, "ask_user_questions"),
-            eq(issueThreadInteractions.status, "pending"),
-          ))
-        : [];
-      const result = pendingQuestions.length > 0
-        ? {
-            ...(baseResult as Record<string, unknown>),
-            waitingForUser: pendingQuestions.map((question) => {
-              const payload = question.payload as {
-                title?: string | null;
-                questions?: unknown[];
-                questionSet?: { title?: string; questions?: unknown[] };
-              };
-              return {
-                interactionId: question.id,
-                title: question.title ?? payload.title ?? payload.questionSet?.title ?? null,
-                summary: question.summary,
-                questions: payload.questionSet?.questions ?? payload.questions ?? [],
-              };
-            }),
-          }
-        : baseResult;
-      const outcome = row.runStatus === "succeeded"
-        ? pendingQuestions.length > 0 ? "waiting_user" : "completed"
-        : row.runStatus === "cancelled" ? "cancelled" : "failed";
+        const resultJson = row.resultJson && typeof row.resultJson === "object" && !Array.isArray(row.resultJson)
+          ? row.resultJson as Record<string, unknown>
+          : {};
+        const nativeResult = resultJson.nativeResult;
+        const baseResult = nativeResult && typeof nativeResult === "object" && !Array.isArray(nativeResult)
+          ? nativeResult
+          : { summary: buildHeartbeatRunIssueComment(resultJson) };
+        const pendingQuestions = row.runStatus === "succeeded" && row.issueId
+          ? await deps.db.select({
+              id: issueThreadInteractions.id,
+              title: issueThreadInteractions.title,
+              summary: issueThreadInteractions.summary,
+              payload: issueThreadInteractions.payload,
+            }).from(issueThreadInteractions).where(and(
+              eq(issueThreadInteractions.companyId, row.companyId),
+              eq(issueThreadInteractions.issueId, row.issueId),
+              eq(issueThreadInteractions.sourceRunId, row.runId),
+              eq(issueThreadInteractions.kind, "ask_user_questions"),
+              eq(issueThreadInteractions.status, "pending"),
+            ))
+          : [];
+        const result = pendingQuestions.length > 0
+          ? {
+              ...(baseResult as Record<string, unknown>),
+              waitingForUser: pendingQuestions.map((question) => {
+                const payload = question.payload as {
+                  title?: string | null;
+                  questions?: unknown[];
+                  questionSet?: { title?: string; questions?: unknown[] };
+                };
+                return {
+                  interactionId: question.id,
+                  title: question.title ?? payload.title ?? payload.questionSet?.title ?? null,
+                  summary: question.summary,
+                  questions: payload.questionSet?.questions ?? payload.questions ?? [],
+                };
+              }),
+            }
+          : baseResult;
+        const outcome = row.runStatus === "succeeded"
+          ? pendingQuestions.length > 0 ? "waiting_user" : "completed"
+          : row.runStatus === "cancelled" ? "cancelled" : "failed";
 
-      await handleRunTerminalOutcome({
-        taskId: task.taskId,
-        runId: row.runId,
-        runGeneration: row.runGeneration,
-        intentKind: intent.kind,
-        outcome,
-        result,
-        errorMessage: outcome === "failed" ? row.error ?? row.runStatus : undefined,
-      });
+        await handleRunTerminalOutcome({
+          taskId: task.taskId,
+          runId: row.runId,
+          runGeneration: row.runGeneration,
+          intentKind: intent.kind,
+          outcome,
+          result,
+          errorMessage: outcome === "failed" ? row.error ?? row.runStatus : undefined,
+        });
+      } catch (error) {
+        logger.warn({ taskId: row.taskId, runId: row.runId, errorType: error instanceof Error ? error.name : typeof error }, "Employee expert terminal run reconciliation failed; will retry");
+      }
     }
   }
 
@@ -637,7 +641,7 @@ export function createPgEmployeeExpertRunnerBridge(deps: {
     },
     acquireGatewayLease: deps.acquireGatewayLease,
     revokeGatewayRun: deps.expertGatewayAuthz
-      ? (runId, reason) => deps.expertGatewayAuthz!.revokeRun(runId, reason)
+      ? (runId, reason) => deps.expertGatewayAuthz!.revokeRun(runId, reason, { notifyMissingLease: true })
       : undefined,
   });
 }

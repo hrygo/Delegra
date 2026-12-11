@@ -14,10 +14,10 @@ const EMPLOYEE_EXPERT_UUIDV5_NAMESPACE = "6ba7b810-9dad-11d1-80b4-00c04fd430c8";
  * Derives a deterministic RFC 4122 UUIDv5 from `(orgId, taskId)` for
  * `heartbeat_runs.native_issue_id` and `native_runner_checkpoints.issue_id`.
  *
- * This lets private employee expert runs remain `scope_kind = 'company'` with
- * `issue_id = null` (zero synthetic rows in `issues`, zero extra WS queries on
- * issue-scoped runs) while still satisfying `native_runner_checkpoints`'s
- * `NOT NULL` composite FK to `heartbeat_runs(company_id, native_issue_id, id)`.
+ * Private employee expert runs use `scope_kind = 'issue'` with
+ * `issue_id = native_issue_id` on a synthetic private issue. This keeps the
+ * native checkpoint foreign key and the private issue ACL bound to the same
+ * deterministic identity.
  */
 export function deriveExpertNativeIssueUuidV5(orgId: string, taskId: string): string {
   const nsBytes = Buffer.from(EMPLOYEE_EXPERT_UUIDV5_NAMESPACE.replace(/-/g, ""), "hex");

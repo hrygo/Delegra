@@ -49,6 +49,8 @@ export interface DispatchIntentLeaseMeta {
   leaseExpiresAt: string | null;
   nextAttemptAt: string | null;
   lastError: string | null;
+  cleanupRunId?: string;
+  cleanupReason?: string;
 }
 
 export interface DispatchIntentRecord {
@@ -143,6 +145,7 @@ export interface EmployeeExpertsStore {
   completeDispatchIntent(
     input: DispatchIntentKey & {
       status: "completed" | "failed";
+      workerId?: string;
       lastError?: string;
       now?: () => number;
     },
@@ -152,6 +155,7 @@ export interface EmployeeExpertsStore {
       workerId: string;
       nextAttemptAt: string;
       lastError: string;
+      cleanup?: { runId: string; reason: string };
       now?: () => number;
     },
   ): Promise<void>;
@@ -197,6 +201,9 @@ function readDispatchMeta(
     leaseExpiresAt: typeof raw.leaseExpiresAt === "string" && raw.leaseExpiresAt.trim() ? raw.leaseExpiresAt : null,
     nextAttemptAt: typeof raw.nextAttemptAt === "string" && raw.nextAttemptAt.trim() ? raw.nextAttemptAt : null,
     lastError: typeof raw.lastError === "string" && raw.lastError.trim() ? raw.lastError : null,
+    ...(typeof raw.cleanupRunId === "string" && typeof raw.cleanupReason === "string"
+      ? { cleanupRunId: raw.cleanupRunId, cleanupReason: raw.cleanupReason }
+      : {}),
   };
 }
 
@@ -467,6 +474,7 @@ export function createInMemoryEmployeeExpertsStore(): EmployeeExpertsStore {
       const intent = intents.find((i) => matchesIntentKey(i, input));
       if (!intent) return;
       const meta = readDispatchMeta(intent.payload, DEFAULT_DISPATCH_MAX_ATTEMPTS);
+      if (input.workerId && (intent.status !== "claimed" || meta.leaseOwner !== input.workerId)) return;
       intent.status = input.status;
       intent.payload = withDispatchMeta(intent.payload, {
         ...meta,
@@ -488,6 +496,7 @@ export function createInMemoryEmployeeExpertsStore(): EmployeeExpertsStore {
         leaseExpiresAt: null,
         nextAttemptAt: input.nextAttemptAt,
         lastError: input.lastError,
+        ...(input.cleanup ? { cleanupRunId: input.cleanup.runId, cleanupReason: input.cleanup.reason } : {}),
       });
     },
     async listDispatchIntents(taskId) {
@@ -1050,6 +1059,7 @@ export function createPgEmployeeExpertsStore(db: Db): EmployeeExpertsStore {
         const row = rows[0];
         if (!row) return;
         const meta = readDispatchMeta(row.payload, DEFAULT_DISPATCH_MAX_ATTEMPTS);
+        if (input.workerId && (row.status !== "claimed" || meta.leaseOwner !== input.workerId)) return;
         const updatedPayload = withDispatchMeta(row.payload, {
           ...meta,
           leaseOwner: null,
@@ -1064,7 +1074,11 @@ export function createPgEmployeeExpertsStore(db: Db): EmployeeExpertsStore {
             payload: updatedPayload,
             updatedAt: new Date(nowMs),
           })
-          .where(eq(employeeExpertDispatchIntents.id, row.id));
+          .where(and(
+            eq(employeeExpertDispatchIntents.id, row.id),
+            input.workerId ? eq(employeeExpertDispatchIntents.status, "claimed") : undefined,
+            input.workerId ? sql`${employeeExpertDispatchIntents.payload}->'_dispatchMeta'->>'leaseOwner' = ${input.workerId}` : undefined,
+          ));
       });
     },
 
@@ -1092,6 +1106,7 @@ export function createPgEmployeeExpertsStore(db: Db): EmployeeExpertsStore {
           leaseExpiresAt: null,
           nextAttemptAt: input.nextAttemptAt,
           lastError: input.lastError,
+          ...(input.cleanup ? { cleanupRunId: input.cleanup.runId, cleanupReason: input.cleanup.reason } : {}),
         });
         await tx
           .update(employeeExpertDispatchIntents)
@@ -1100,7 +1115,11 @@ export function createPgEmployeeExpertsStore(db: Db): EmployeeExpertsStore {
             payload: updatedPayload,
             updatedAt: new Date(nowMs),
           })
-          .where(eq(employeeExpertDispatchIntents.id, row.id));
+          .where(and(
+            eq(employeeExpertDispatchIntents.id, row.id),
+            eq(employeeExpertDispatchIntents.status, "claimed"),
+            sql`${employeeExpertDispatchIntents.payload}->'_dispatchMeta'->>'leaseOwner' = ${input.workerId}`,
+          ));
       });
     },
 

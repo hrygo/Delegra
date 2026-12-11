@@ -136,9 +136,11 @@ describe("Delegra #101 Stage B3-1: Dispatch Intent Worker, lease heartbeat, and 
     expect(reconcileTerminalRuns).toHaveBeenCalledOnce();
   });
 
-  it("cancels a just-created run when task cancellation wins the dispatch race", async () => {
+  it("retries cleanup of the same run when task cancellation wins the dispatch race", async () => {
+    let clock = Date.parse("2026-11-28T08:05:00Z");
+    const now = () => clock;
     const store = createInMemoryEmployeeExpertsStore();
-    const svc = makeService(store);
+    const svc = makeService(store, now);
     const created = await svc.createTask({
       bearerToken: "tok_alice",
       orgId: ORG_ID,
@@ -148,24 +150,32 @@ describe("Delegra #101 Stage B3-1: Dispatch Intent Worker, lease heartbeat, and 
       taskText: "Cancel during dispatch",
       payloadDigest: "sha256:cancel_during_dispatch",
     });
-    const onCancelRun = vi.fn(async () => undefined);
-    const worker = createEmployeeExpertDispatchWorker({
+    const onCancelRun = vi.fn(async () => undefined).mockRejectedValueOnce(new Error("revoke unavailable"));
+    const dispatchRun = vi.fn(async () => {
+      await svc.cancelTask({ bearerToken: "tok_alice", orgId: ORG_ID, taskId: created.body.taskId });
+      return { runId: "run_cancelled_during_dispatch" };
+    });
+    const makeWorker = () => createEmployeeExpertDispatchWorker({
       store,
       workerId: "worker-cancel-race",
+      now,
       isIsolationVerified: () => true,
-      dispatchRun: async () => {
-        await svc.cancelTask({ bearerToken: "tok_alice", orgId: ORG_ID, taskId: created.body.taskId });
-        return { runId: "run_cancelled_during_dispatch" };
-      },
+      dispatchRun,
       onCancelRun,
     });
 
-    await worker.pollOnce();
+    expect(await makeWorker().pollOnce()).toMatchObject({ requeued: 1 });
+    expect((await store.listDispatchIntents(created.body.taskId)).find((intent) => intent.kind === "initial"))
+      .toMatchObject({ status: "pending", payload: { _dispatchMeta: { lastError: "EXPERT_CANCEL_CLEANUP_FAILED" } } });
 
-    expect(onCancelRun).toHaveBeenCalledWith(expect.objectContaining({
+    clock += 5_000;
+    await makeWorker().pollOnce();
+    expect(onCancelRun).toHaveBeenNthCalledWith(2, expect.objectContaining({
       task: expect.objectContaining({ runId: "run_cancelled_during_dispatch" }),
     }));
-    await worker.pollOnce();
+    expect(dispatchRun).toHaveBeenCalledOnce();
+    expect((await store.listDispatchIntents(created.body.taskId)).find((intent) => intent.kind === "initial"))
+      .toMatchObject({ status: "failed", payload: { _dispatchMeta: { lastError: "EXPERT_TASK_CANCELLED_DURING_DISPATCH" } } });
     expect((await store.findTaskById(created.body.taskId))?.status).toBe("cancelled");
   });
 

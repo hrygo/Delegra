@@ -18,7 +18,7 @@ function contractError(code, detail) {
 }
 
 export async function readJson(path) {
-  const source = (await readFile(path, "utf8")).replace(/\r\n/g, "\n");
+  const source = await readFile(path, "utf8");
   try {
     return { source, value: JSON.parse(source) };
   } catch (error) {

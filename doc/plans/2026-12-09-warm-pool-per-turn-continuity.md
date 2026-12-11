@@ -6,6 +6,11 @@
 `paperclip_runner`，每轮结束销毁已领取的 Pod，同时允许下一轮在新 Pod 中恢复
 此前的 Runner 和 Codex 会话状态以及工作区。
 
+> **私有员工专家任务例外**：该方案描述普通 per-turn 任务的 WarmPool 启动加速路径，
+> 不适用于当前的私有员工专家任务。私有专家任务必须关闭 `warmPool.enabled`，并使用
+> `runnerLifecycleMode=per_turn` 与 `reuseLease=false`，以保证每个任务的隔离绑定不会
+> 与 WarmPool 的预热领取语义混淆。
+
 本方案使用 Delegra 已有的 per-turn 持久化机制。WarmPool 只缩短新沙箱的启动
 时间，不承担会话或工作区持久化职责。
 

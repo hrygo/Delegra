@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { logger } from "../middleware/logger.js";
 import {
   EmployeeExpertsError,
   type EmployeeExpertTaskRecord,
@@ -173,6 +174,35 @@ export function createEmployeeExpertDispatchWorker(options: EmployeeExpertDispat
   let timer: ReturnType<typeof setInterval> | null = null;
   let polling = false;
 
+  async function cleanUnboundRun(
+    task: EmployeeExpertTaskRecord,
+    intent: DispatchIntentRecord,
+    cleanup: { runId: string; reason: string },
+    counters: DispatchWorkerPollResult,
+  ): Promise<void> {
+    const key = { taskId: intent.taskId, runGeneration: intent.runGeneration, kind: intent.kind };
+    try {
+      if (!options.onCancelRun) throw new Error("Expert run cancellation is not configured");
+      await options.onCancelRun({
+        task: { ...task, runId: cleanup.runId },
+        intent,
+        nativeIssueId: deriveExpertNativeIssueUuidV5(task.orgId, task.taskId),
+      });
+    } catch {
+      const attempt = readAttemptCount(intent);
+      logger.warn({ ...key, runId: cleanup.runId, attempt }, "Could not stop an unbound employee expert run");
+      await options.store.requeueDispatchIntentWithBackoff({
+        ...key, workerId, cleanup, now,
+        nextAttemptAt: new Date(now() + backoffBaseMs * 2 ** Math.min(attempt - 1, 8)).toISOString(),
+        lastError: "EXPERT_CANCEL_CLEANUP_FAILED",
+      });
+      counters.requeued += 1;
+      return;
+    }
+    await options.store.completeDispatchIntent({ ...key, workerId, status: "failed", lastError: cleanup.reason, now });
+    counters.failed += 1;
+  }
+
   async function safePublishTerminal(input: {
     task: EmployeeExpertTaskRecord;
     runGeneration: number;
@@ -218,6 +248,12 @@ export function createEmployeeExpertDispatchWorker(options: EmployeeExpertDispat
     }
 
     const nativeIssueId = deriveExpertNativeIssueUuidV5(task.orgId, task.taskId);
+
+    const meta = intent.payload?._dispatchMeta as { cleanupRunId?: unknown; cleanupReason?: unknown } | undefined;
+    if (typeof meta?.cleanupRunId === "string" && typeof meta.cleanupReason === "string") {
+      await cleanUnboundRun(task, intent, { runId: meta.cleanupRunId, reason: meta.cleanupReason }, counters);
+      return;
+    }
 
     // 1. Short-circuit `cancel` intents before any session/context lookup.
     if (intent.kind === "cancel") {
@@ -284,6 +320,7 @@ export function createEmployeeExpertDispatchWorker(options: EmployeeExpertDispat
     }, heartbeatIntervalMs);
     heartbeat.unref?.();
 
+    let launchedRunId: string | undefined;
     try {
       const executionContext = readExecutionContext(intent, task);
       const reuseRefSnapshots = readReuseRefSnapshots(intent);
@@ -295,6 +332,7 @@ export function createEmployeeExpertDispatchWorker(options: EmployeeExpertDispat
         ...(isEmployeeExpertIsolationBinding(expectedBinding) ? { isolationBinding: expectedBinding } : {}),
         reuseRefSnapshots,
       });
+      launchedRunId = runId;
       const marked = await options.store.markDispatchIntentDispatched({
         ...intentKey,
         workerId,
@@ -303,24 +341,20 @@ export function createEmployeeExpertDispatchWorker(options: EmployeeExpertDispat
       });
       if (marked) {
         counters.dispatched += 1;
-      } else {
-        if (options.onCancelRun) {
-          await Promise.resolve(options.onCancelRun({
-            task: { ...task, runId },
-            intent,
-            nativeIssueId,
-          })).catch(() => undefined);
-        }
-        await options.store.completeDispatchIntent({
-          ...intentKey,
-          status: "failed",
-          lastError: task.cancelRequested ? "EXPERT_TASK_CANCELLED_DURING_DISPATCH" : "EXPERT_RUN_GENERATION_STALE",
-          now,
-        });
-        counters.failed += 1;
+        return;
       }
+      const latestTask = await options.store.findTaskById(intent.taskId);
+      await cleanUnboundRun(latestTask ?? task, intent, {
+        runId,
+        reason: latestTask?.cancelRequested ? "EXPERT_TASK_CANCELLED_DURING_DISPATCH" : "EXPERT_RUN_GENERATION_STALE",
+      }, counters);
     } catch (err) {
-      await handleIntentFailure(task, intent, err, counters);
+      if (!launchedRunId) {
+        await handleIntentFailure(task, intent, err, counters);
+        return;
+      }
+      logger.error({ ...intentKey, runId: launchedRunId }, "Could not settle employee expert run dispatch");
+      throw err;
     } finally {
       clearInterval(heartbeat);
     }
@@ -384,7 +418,11 @@ export function createEmployeeExpertDispatchWorker(options: EmployeeExpertDispat
       failed: 0,
     };
 
-    await options.reconcileTerminalRuns?.();
+    try {
+      await options.reconcileTerminalRuns?.();
+    } catch {
+      logger.warn({ workerId }, "Could not scan terminal employee expert runs; continuing dispatch");
+    }
 
     const { claimed, deadLettered } = await options.store.claimNextDispatchIntents({
       workerId,
@@ -397,6 +435,11 @@ export function createEmployeeExpertDispatchWorker(options: EmployeeExpertDispat
     counters.deadLettered = deadLettered.length;
 
     for (const dead of deadLettered) {
+      const meta = dead.payload?._dispatchMeta as { cleanupRunId?: unknown } | undefined;
+      if (typeof meta?.cleanupRunId === "string") {
+        logger.error({ taskId: dead.taskId, runId: meta.cleanupRunId }, "Employee expert cleanup exhausted retries");
+        continue;
+      }
       const task = await options.store.findTaskById(dead.taskId);
       if (task && dead.kind !== "cancel") {
         await safePublishTerminal({

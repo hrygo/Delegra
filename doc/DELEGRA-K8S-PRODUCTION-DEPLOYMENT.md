@@ -102,6 +102,8 @@ docker buildx imagetools inspect "ghcr.io/hrygo/delegra-server:${RELEASE_VERSION
 
 控制面零信任专家网关发放与任务限流环境变量：设置任一 `DELEGRA_GATEWAY_UPSTREAM_*` 后，每个专家任务在插入 `heartbeat_runs` 前即绑定一次性 `proxySessionToken`，由 K8s provider 通过 Secret + tmpfs 投递到 `/run/delegra-auth/lease-token`；未配置时本地/开发运行时保持原有凭据路径。
 
+私有员工专家任务当前强制使用非 WarmPool 的 per-task 隔离配置：`runnerLifecycleMode=per_turn`、`reuseLease=false`、`warmPool.enabled=false` 且启用 `expertZeroTrust`。Kubernetes `SandboxWarmPool` 仍可用于普通 per-turn 任务的启动加速，但不能用于私有员工专家任务；这样可避免将预热 Pod 的领取语义误认为跨任务上下文可复用。
+
 | 环境变量 | 默认值 | 说明 |
 | :--- | :--- | :--- |
 | `DELEGRA_GATEWAY_UPSTREAM_AUTHORIZATION` | 未设 | 网关代理转发 `/v1/responses` 的上游 `Authorization` 头；设置后启用专家网关 lease 发放。 |

@@ -4,6 +4,7 @@ import { createEnvGatewayRevocationPublisher } from "./expert-gateway-revocation
 export type GatewayWireApi = "responses" | "chat_completions" | "messages";
 
 export type GatewayDenialCode =
+  | "INVALID_REQUEST"
   | "RUN_GENERATION_STALE"
   | "TASK_CANCELLED"
   | "USER_AUTH_REVOKED"
@@ -197,6 +198,7 @@ export interface ExpertGatewayAuthorizationService {
   revokeRun(
     runId: string,
     reason: "cancelled" | "auth_revoked" | "budget_exhausted" | "expired",
+    options?: { notifyMissingLease?: boolean },
   ): Promise<boolean>;
   revokeUser(
     companyId: string,
@@ -431,10 +433,15 @@ export function createExpertGatewayAuthorizationService(
       return result;
     },
 
-    async revokeRun(runId, reason) {
+    async revokeRun(runId, reason, options) {
       const record = await store.get(runId);
-      if (!record) return false;
       const nowMs = nowFn();
+      if (!record) {
+        if (options?.notifyMissingLease) {
+          await revocationPublisher?.publish({ type: "run_revoked", reason, runId, revokedAt: new Date(nowMs).toISOString() });
+        }
+        return false;
+      }
       await store.set({
         ...record,
         status: reason,

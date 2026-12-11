@@ -119,7 +119,7 @@ const outputs = [
 if (process.argv.includes("--check")) {
   const stale = [];
   for (const [path, content] of outputs)
-    if ((await readFile(path, "utf8").catch(() => "")).replace(/\r\n/gu, "\n") !== content)
+    if ((await readFile(path, "utf8").catch(() => "")) !== content)
       stale.push(path);
   if (stale.length > 0) {
     process.stderr.write(

@@ -54,6 +54,8 @@ Kubernetes SandboxClaim:
   shareAgentChatThread = false
 ```
 
+Private employee expert tasks require a cold Kubernetes Sandbox CR environment (`warmPool.enabled=false`, `runnerLifecycleMode=per_turn`, `reuseLease=false`, `expertZeroTrust.enabled=true`). The claim name above identifies the isolation binding; it does not opt the task into WarmPool. The separate WarmPool continuity plan applies to ordinary per-turn execution only.
+
 - **Across different tasks** (even same employee + same expert + concurrent DSH sessions): distinct `taskId` -> distinct `nativeIssueId`, `task_key`, `workspaceId`, `toolCacheNamespace`, and `sandboxClaimName`. Zero shared model context or filesystem state.
 - **Across follow-ups on the same task**: same `taskId` -> same `nativeIssueId`, `task_key`, and `workspaceId`, while `runGeneration` increments and `sandboxClaimName` rotates to a fresh one-way claim (`-g2`, `-g3`, ...).
 

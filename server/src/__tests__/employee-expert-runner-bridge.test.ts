@@ -82,6 +82,12 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
       now: FIXED_NOW,
     })).toBe(true);
 
+    const revokeGatewayRun = vi.fn();
+    const findTaskById = store.findTaskById;
+    store.findTaskById = async (id) => {
+      if (id === "task_reconcile_failure") throw new Error("One task could not be loaded");
+      return findTaskById(id);
+    };
     let queryNumber = 0;
     const db = {
       select: () => {
@@ -89,7 +95,7 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
         return {
           from: () => ({
             innerJoin: () => ({
-              where: async () => [{
+              where: async () => [{ taskId: "task_reconcile_failure", runId: "run_failed_lookup" }, {
                 taskId,
                 companyId: ORG_ID,
                 issueId: "native_issue_1",
@@ -118,10 +124,12 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
       ensurePrivateNativeIssue: async () => undefined,
       launchPrivateHeartbeatRun: async () => ({ runId }),
       cancelHeartbeatRun: async () => undefined,
+      revokeGatewayRun,
       now: FIXED_NOW,
     });
 
     await bridge.reconcileTerminalRuns();
+    expect(revokeGatewayRun).toHaveBeenCalledExactlyOnceWith(runId, "expired");
 
     const reconciled = await store.findTaskById(taskId);
     expect(reconciled).toMatchObject({
@@ -414,7 +422,11 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
       }),
     ).toBe(false);
     expect(cancelledRuns).toHaveLength(0);
-    expect(revokedGatewayRuns).toHaveLength(0);
+    expect(revokedGatewayRuns).toEqual([
+      { runId: launch1.runId, reason: "expired" },
+      { runId: launch1.runId, reason: "expired" },
+      { runId: launch3.runId, reason: "expired" },
+    ]);
   });
 
   it("cancels active heartbeat run and revokes zero-trust gateway proxy lease on cancel intent", async () => {

@@ -15,7 +15,7 @@ const paths = [new URL("src/contracts/provider-failure.generated.ts", root),
   new URL("../shared/src/provider-failure.generated.ts", root)];
 for (const path of paths) {
   if (process.argv.includes("--check")) {
-    if ((await readFile(path, "utf8").catch(() => "")).replace(/\r\n/gu, "\n") !== generated) {
+    if (await readFile(path, "utf8").catch(() => "") !== generated) {
       process.stderr.write(`Provider failure contract is stale: ${fileURLToPath(path)}\n`);
       process.exitCode = 1;
     }

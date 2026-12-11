@@ -18,7 +18,7 @@ describe("PostgreSQL employee expert task store", () => {
     await database?.cleanup();
   });
 
-  it("atomically persists, deduplicates, dispatches, follows up, and publishes terminal results", async () => {
+  it("persists the task lifecycle and fences cleanup retries across workers", async () => {
     const store = createPgEmployeeExpertsStore(db);
     const now = Date.parse("2026-12-10T12:00:00.000Z");
     const taskId = `task_${randomUUID()}`;
@@ -170,6 +170,37 @@ describe("PostgreSQL employee expert task store", () => {
     expect((await store.listDispatchIntents(taskId)).map((intent) => intent.status)).toEqual([
       "dispatched",
       "dispatched",
+    ]);
+
+    const cleanupTaskId = `task_${randomUUID()}`;
+    await store.acceptTaskAtomically({
+      task: { ...task, taskId: cleanupTaskId, requestId: "request-cleanup" },
+      receipt: { ...receipt, taskId: cleanupTaskId, requestId: "request-cleanup" },
+      dispatchIntent: { ...dispatchIntent, taskId: cleanupTaskId },
+    });
+    const key = { taskId: cleanupTaskId, runGeneration: 1, kind: "initial" as const };
+    const cleanup = { runId: randomUUID(), reason: "EXPERT_TASK_CANCELLED_DURING_DISPATCH" };
+    expect((await store.claimNextDispatchIntents({ workerId: "worker-2", now: () => now + 2 })).claimed).toHaveLength(1);
+    await store.requeueDispatchIntentWithBackoff({
+      ...key,
+      workerId: "worker-2",
+      cleanup,
+      lastError: "EXPERT_CANCEL_CLEANUP_FAILED",
+      nextAttemptAt: new Date(now + 3).toISOString(),
+      now: () => now + 2,
+    });
+    const restartedStore = createPgEmployeeExpertsStore(db);
+    expect((await restartedStore.claimNextDispatchIntents({ workerId: "worker-3", now: () => now + 2 })).claimed).toEqual([]);
+    const retry = await restartedStore.claimNextDispatchIntents({ workerId: "worker-3", now: () => now + 3 });
+    expect(retry.claimed).toMatchObject([{
+      ...key,
+      payload: { _dispatchMeta: { leaseOwner: "worker-3", cleanupRunId: cleanup.runId, cleanupReason: cleanup.reason } },
+    }]);
+    await store.completeDispatchIntent({ ...key, workerId: "worker-2", status: "failed", now: () => now + 3 });
+    expect(await restartedStore.listDispatchIntents(cleanupTaskId)).toMatchObject([{ status: "claimed" }]);
+    await restartedStore.completeDispatchIntent({ ...key, workerId: "worker-3", status: "failed", lastError: cleanup.reason, now: () => now + 3 });
+    expect(await restartedStore.listDispatchIntents(cleanupTaskId)).toMatchObject([
+      { status: "failed", payload: { _dispatchMeta: { lastError: cleanup.reason } } },
     ]);
   });
 });

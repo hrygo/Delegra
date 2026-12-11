@@ -27,7 +27,7 @@ ${fields.map(([name, keys]) => `  ${name}: [${keys.map((key) => JSON.stringify(k
 
 const output = resolve(root, "src/contracts/generated-runtime-context-contract.ts");
 if (process.argv.includes("--check")) {
-  if ((await readFile(output, "utf8").catch(() => "")).replace(/\r\n/gu, "\n") !== typescript) {
+  if ((await readFile(output, "utf8").catch(() => "")) !== typescript) {
     process.stderr.write(`Generated runtime context contract is stale: ${output}\n`);
     process.exitCode = 1;
   } else process.stdout.write("Generated runtime context contract matches the schema.\n");
