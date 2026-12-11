@@ -1013,9 +1013,11 @@ async function applyPendingMigrationsManually(
           const repairFile = PROJECT_ENVIRONMENT_OVERLAP.repairFile;
           const repairContent = await readMigrationFileContent(repairFile);
           const repairHash = createHash("sha256").update(repairContent).digest("hex");
+          const qualifiedDropHash = createHash("sha256").update(migrationContent.replace(/\r\n/g, "\n")).digest("hex");
+          const qualifiedRepairHash = createHash("sha256").update(repairContent.replace(/\r\n/g, "\n")).digest("hex");
           const dropIndex = orderedPendingMigrations.indexOf(migrationFile);
-          if (hash !== PROJECT_ENVIRONMENT_OVERLAP.dropSha256
-            || repairHash !== PROJECT_ENVIRONMENT_OVERLAP.repairSha256
+          if (qualifiedDropHash !== PROJECT_ENVIRONMENT_OVERLAP.dropSha256
+            || qualifiedRepairHash !== PROJECT_ENVIRONMENT_OVERLAP.repairSha256
             || orderedPendingMigrations[dropIndex + 1] !== repairFile
             || await migrationHistoryEntryExists(sql, qualifiedTable, columnNames, repairFile, repairHash)) {
             throw new Error("Project environment migration pair does not match the qualified overlap repair");

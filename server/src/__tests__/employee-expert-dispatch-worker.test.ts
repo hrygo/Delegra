@@ -5,7 +5,11 @@ import {
   type EmployeeCredentialContext,
 } from "../services/employee-experts.js";
 import { createInMemoryEmployeeExpertsStore } from "../services/employee-experts-store.js";
-import { deriveExpertNativeIssueUuidV5 } from "../services/employee-expert-isolation.js";
+import {
+  createEmployeeExpertIsolationBinding,
+  deriveExpertNativeIssueUuidV5,
+  type EmployeeExpertIsolationBinding,
+} from "../services/employee-expert-isolation.js";
 import { createEmployeeExpertDispatchWorker } from "../services/employee-expert-dispatch-worker.js";
 
 const ISSUER = "https://iam.corp.example";
@@ -22,7 +26,11 @@ const VALID_CRED: EmployeeCredentialContext = {
   activeOrgIds: [ORG_ID],
 };
 
-function makeService(store = createInMemoryEmployeeExpertsStore(), now = () => Date.parse("2026-11-28T08:05:00Z")) {
+function makeService(
+  store = createInMemoryEmployeeExpertsStore(),
+  now = () => Date.parse("2026-11-28T08:05:00Z"),
+  resolveIsolationBinding?: (target: { orgId: string; expertId: string; environmentId?: string }) => Promise<EmployeeExpertIsolationBinding | null>,
+) {
   return createEmployeeExpertsService({
     store,
     verifyCredential: (tok) => (tok === "tok_alice" ? VALID_CRED : null),
@@ -69,11 +77,98 @@ function makeService(store = createInMemoryEmployeeExpertsStore(), now = () => D
       contentSnapshot: `snapshot-content-for-${refId}`,
     }),
     isIsolationVerified: () => true,
+    ...(resolveIsolationBinding ? { resolveIsolationBinding } : {}),
     now,
   });
 }
 
 describe("Delegra #101 Stage B3-1: Dispatch Intent Worker, lease heartbeat, and followup snapshots", () => {
+  it("fails closed before dispatch when the persisted isolation binding has drifted", async () => {
+    const binding = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-worker",
+      environmentConfig: { provider: "kubernetes", backend: "sandbox-cr" },
+      provider: {
+        pluginId: "plugin-k8s-worker",
+        pluginKey: "paperclip.kubernetes-sandbox-provider",
+        pluginVersion: "1.0.0",
+        manifestDigest: "b".repeat(64),
+        driverKey: "kubernetes",
+        perTaskIsolation: true,
+        reusableLeases: false,
+        supportedMethods: ["environmentAcquireLease", "environmentReleaseLease", "environmentDestroyLease"],
+      },
+    });
+    const store = createInMemoryEmployeeExpertsStore();
+    const svc = makeService(store, undefined, async () => binding);
+    const created = await svc.createTask({
+      bearerToken: "tok_alice",
+      orgId: ORG_ID,
+      expertId: EXPERT_ID,
+      delegationScope: `org:${ORG_ID}`,
+      requestId: "req_worker_binding_drift",
+      taskText: "Do not dispatch on a changed environment",
+      payloadDigest: "sha256:worker_binding_drift",
+    });
+    const dispatchRun = vi.fn(async () => ({ runId: "must_not_start" }));
+    const worker = createEmployeeExpertDispatchWorker({
+      store,
+      resolveIsolationBinding: async () => ({ ...binding, environmentConfigDigest: "f".repeat(64) }),
+      dispatchRun,
+      maxAttempts: 1,
+    });
+
+    const result = await worker.pollOnce();
+    expect(result).toMatchObject({ claimed: 1, failed: 1, requeued: 0, deadLettered: 0, dispatched: 0 });
+    expect(dispatchRun).not.toHaveBeenCalled();
+    expect((await store.listDispatchIntents(created.body.taskId))[0]?.status).toBe("failed");
+  });
+
+  it("reconciles terminal runs on each durable worker poll", async () => {
+    const reconcileTerminalRuns = vi.fn(async () => undefined);
+    const worker = createEmployeeExpertDispatchWorker({
+      store: createInMemoryEmployeeExpertsStore(),
+      dispatchRun: vi.fn(async () => ({ runId: "unused" })),
+      reconcileTerminalRuns,
+    });
+
+    await worker.pollOnce();
+
+    expect(reconcileTerminalRuns).toHaveBeenCalledOnce();
+  });
+
+  it("cancels a just-created run when task cancellation wins the dispatch race", async () => {
+    const store = createInMemoryEmployeeExpertsStore();
+    const svc = makeService(store);
+    const created = await svc.createTask({
+      bearerToken: "tok_alice",
+      orgId: ORG_ID,
+      expertId: EXPERT_ID,
+      delegationScope: `org:${ORG_ID}`,
+      requestId: "req_cancel_during_dispatch",
+      taskText: "Cancel during dispatch",
+      payloadDigest: "sha256:cancel_during_dispatch",
+    });
+    const onCancelRun = vi.fn(async () => undefined);
+    const worker = createEmployeeExpertDispatchWorker({
+      store,
+      workerId: "worker-cancel-race",
+      isIsolationVerified: () => true,
+      dispatchRun: async () => {
+        await svc.cancelTask({ bearerToken: "tok_alice", orgId: ORG_ID, taskId: created.body.taskId });
+        return { runId: "run_cancelled_during_dispatch" };
+      },
+      onCancelRun,
+    });
+
+    await worker.pollOnce();
+
+    expect(onCancelRun).toHaveBeenCalledWith(expect.objectContaining({
+      task: expect.objectContaining({ runId: "run_cancelled_during_dispatch" }),
+    }));
+    await worker.pollOnce();
+    expect((await store.findTaskById(created.body.taskId))?.status).toBe("cancelled");
+  });
+
   it("derives a deterministic RFC 4122 UUIDv5 native_issue_id scoped to (orgId, taskId)", () => {
     const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
     const a1 = deriveExpertNativeIssueUuidV5(ORG_ID, "task_abc123");

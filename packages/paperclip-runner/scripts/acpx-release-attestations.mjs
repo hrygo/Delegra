@@ -57,8 +57,10 @@ export async function acpxReleaseAttestation(agent, packageRoot) {
   switch (attestation.kind) {
     case "installed-command":
       return null;
-    case "launcher":
-      return { commandDigest: `sha256:${sha256(readFileSync(resolve(packageRoot, attestation.path)))}` };
+    case "launcher": {
+      const launcher = readFileSync(resolve(packageRoot, attestation.path), "utf8").replace(/\r\n/gu, "\n");
+      return { commandDigest: `sha256:${sha256(launcher)}` };
+    }
     case "declaration": {
       const { [attestation.digestField]: _digest, ...declaration } = JSON.parse(readFileSync(resolve(packageRoot, attestation.path), "utf8"));
       return { commandDigest: `sha256:${sha256(canonicalJson(declaration))}`, declaration };

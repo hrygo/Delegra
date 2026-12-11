@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { tmpdir } from "node:os";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -33,8 +34,22 @@ test("all schema IDs are unique and all external references resolve", async () =
 
 test("the generated manifest matches all checked-in schemas and fixtures", async () => {
   const expected = `${JSON.stringify(await buildProtocolManifest(), null, 2)}\n`;
-  const actual = await readFile(resolve(protocolRoot, "manifest.json"), "utf8");
+  const actual = (await readFile(resolve(protocolRoot, "manifest.json"), "utf8")).replace(/\r\n/g, "\n");
   assert.equal(actual, expected);
+});
+
+test("JSON contract source normalizes CRLF before computing manifest digests", async () => {
+  const directory = await mkdtemp(resolve(tmpdir(), "paperclip-prp-crlf-"));
+  const path = resolve(directory, "fixture.json");
+  const source = '{\r\n  "value": true\r\n}\r\n';
+  try {
+    await writeFile(path, source);
+    const parsed = await readJson(path);
+    assert.equal(parsed.source, source.replace(/\r\n/g, "\n"));
+    assert.equal(parsed.value.value, true);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("canonical replay fixtures use supported required versions", async () => {

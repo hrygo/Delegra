@@ -24,6 +24,7 @@ import plugin, {
   CapacityAdmissionDeferredError,
   getWarmPoolMetricsSnapshot,
 } from "../../src/plugin.js";
+import manifest from "../../src/manifest.js";
 import { clearTenantReconcileCache } from "../../src/tenant-orchestrator.js";
 import { KataIsolationRequiredError } from "../../src/capacity-admission.js";
 
@@ -84,6 +85,12 @@ beforeEach(() => {
 });
 
 describe("Kubernetes plugin production wiring", () => {
+  it("does not advertise reusable leases for one-way WarmPool claims", () => {
+    const driver = manifest.environmentDrivers?.find((entry) => entry.driverKey === "kubernetes");
+    expect(driver?.sandboxCapabilities?.reusableLeases).not.toBe(true);
+    expect(driver?.sandboxCapabilities?.perTaskIsolation).toBe(true);
+  });
+
   it("validates expertZeroTrust and warmPool configuration contracts", async () => {
     const missingProxy = await plugin.definition.onEnvironmentValidateConfig!({
       driverKey: "kubernetes",

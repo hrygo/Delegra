@@ -4164,7 +4164,7 @@ describe("verified native harness backups", () => {
     }
   });
 
-  it("restores a verified continuation into an intentionally fresh non-reusable sandbox", () => {
+  it("restores a verified per-turn continuation into a fresh one-way sandbox claim", () => {
     expect(
       shouldRestoreNativeHarnessBackupIntoSandbox({
         acquisitionOutcome: "created",

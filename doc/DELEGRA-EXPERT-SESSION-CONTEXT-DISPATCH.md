@@ -34,12 +34,9 @@ Expert agent sessions separate **client correlation**, **control-plane task ledg
 
 ### Key Binding & `native_runner_checkpoints` Compatibility
 
-`native_runner_checkpoints.issue_id` is `NOT NULL` (`uuid`) and references `heartbeat_runs(company_id, native_issue_id, id)`. Meanwhile, `heartbeat_runs_scope_binding_check` allows `scope_kind = 'company' AND issue_id IS NULL`, and `live-events-ws.ts` relies on `issueId === null` to run `canActorReceivePrivateEmployeeExpertEvent` without adding queries to ordinary issue-scoped runs.
+Native runtime admission requires a real `issueRef`; a company-scoped run with `issueId = null` is not eligible. `native_runner_checkpoints.issue_id` is also `NOT NULL` and bound to `heartbeat_runs.native_issue_id`. The employee-expert bridge therefore creates an actual private issue through `issueService.create` before dispatch, using the deterministic **UUIDv5** from `("delegra:employee-expert-task", orgId, taskId)` as its ID. It validates company, expert assignee, private root, and task provenance before reusing an existing row; a conflicting row fails closed. The assigned-work recovery sweep excludes this origin so it cannot enqueue an ordinary recovery turn for the same private task.
 
-To satisfy **both** invariants without inserting synthetic rows into `issues`:
-- Set `heartbeat_runs.scope_kind = 'company'` and `heartbeat_runs.issue_id = null`.
-- Derive a deterministic **UUIDv5** from `("delegra:employee-expert-task", orgId, taskId)` and persist it in `heartbeat_runs.native_issue_id` (which has no foreign key to `issues`, only the composite unique constraint `(company_id, native_issue_id, id)`).
-- Pass that same deterministic UUIDv5 as `native_runner_checkpoints.issue_id`.
+Bind each expert `heartbeat_runs` row with `scope_kind = 'issue'`, `issue_id = native_issue_id = <private issue UUIDv5>`, and the private employee-task context markers. The issue is private and attributed to `employee_expert_task`; it is not a public task or a substitute for the authoritative employee-expert task ledger. Keep validating that issue creation cannot trigger a competing ordinary assignment run and that all run/event readers enforce both issue privacy and employee-task ACLs.
 
 ```text
 taskId                 = task_<16-hex>
@@ -188,14 +185,15 @@ employee_expert_dispatch_intents.status:
    - While processing a claimed intent, the worker renews `_dispatchMeta.leaseExpiresAt = now() + 90s` every **30 seconds** (guarded by `leaseOwner = workerId`), preventing false reclamation during 10–20 minute builds while recovering real crashes within 90 seconds.
    - If `attemptCount > maxAttempts` (default `3`), immediately transition the intent to `failed` and call `publishTaskResultAsync(..., status: 'failed')`.
 2. **Pre-Execution Short-Circuit (`cancel`, stale generation, isolation)**:
-   - **`kind === 'cancel'`**: short-circuit before any session/context check — stop active `heartbeat_runs`, revoke zero-trust gateway proxy lease for `task.runId`, and publish terminal `cancelled` via `publishTaskResultAsync`.
+   - **`kind === 'cancel'`**: short-circuit before any session/context check — stop active `heartbeat_runs`, revoke zero-trust gateway proxy lease for `task.runId`, and publish terminal `cancelled` via `publishTaskResultAsync`. If cancellation races run creation before `runId` is saved on the task, cancel the just-created run using the dispatch result's `runId`; the durable cancel intent then settles the task result.
    - **Stale generation** (`intent.runGeneration < task.runGeneration` or `task.cancelRequested === true`): mark intent `failed` (superseded) without starting a run.
    - **Isolation probe** (`!isIsolationVerified()`): fail closed (`EXPERT_ISOLATION_UNVERIFIED`) without launching an unisolated run.
 3. **Private `heartbeat_runs` Creation Contract**:
-   - Create `heartbeat_runs` row with `companyId = task.orgId`, `agentId = task.expertId`, `scopeKind = 'company'`, `issueId = null`, `nativeIssueId = deriveExpertNativeIssueUuidV5(task.orgId, task.taskId)`, and private `contextSnapshot`.
+   - Idempotently create or validate the private native Issue for `deriveExpertNativeIssueUuidV5(task.orgId, task.taskId)`; reject any company, assignee, privacy-root, or task-provenance mismatch.
+   - Create `heartbeat_runs` row with `companyId = task.orgId`, `agentId = task.expertId`, `scopeKind = 'issue'`, `issueId = nativeIssueId = <private issue UUIDv5>`, and private `contextSnapshot`.
    - Update `employee_expert_tasks.run_id = run.id`, `status = 'running'` (guarded by `WHERE run_generation = intent.runGeneration`) and mark intent `dispatched`.
 4. **Result Publication & Generation Fencing**:
-   - Invoke `publishTaskResultAsync({ taskId, runId, runGeneration, status, result, sources, artifacts })`; stale generations throw `409 EXPERT_TASK_STATE_CONFLICT` and are discarded safely.
+   - The existing Worker poll reconciles terminal `heartbeat_runs` for employee tasks and invokes `publishTaskResultAsync({ taskId, runId, runGeneration, status, result, sources, artifacts })`; this durable scan recovers completion after process restart. A succeeded run with an unanswered `ask_user_questions` interaction from that run becomes `waiting_user`, allowing the employee to submit a follow-up. Stale generations are ignored and cannot overwrite a newer turn.
 
 ### 5.3 TypeScript Interface Sketch
 
@@ -242,7 +240,7 @@ export interface AssembledExpertSessionContext {
 ## 6. Security & Isolation Invariants
 
 1. **Zero Cross-Session Leakage**: `task_key` is strictly `emp_thread_<taskId>`. Standing Agent Chat sessions (`agent_conversations`) are never read or appended to by employee expert runs.
-2. **Zero-Stub Private ACL**: Expert runs use `scopeKind = 'company'`, `issueId = null`, and `employee_expert_tasks.run_id = run.id`, so `/heartbeat-runs`, `/live-runs`, direct-by-ID `404`, and `live-events-ws.ts` strip them completely for unauthorized same-org colleagues and cross-org users while keeping `live-events-run-read` issue query counts unchanged.
+2. **Private Issue + Employee Task ACL**: Expert runs are issue-scoped to a private deterministic issue and also carry `employee_expert_tasks.run_id = run.id`. Both ordinary issue visibility and employee-task ACL checks must deny unauthorized same-org colleagues and cross-org users across `/heartbeat-runs`, `/live-runs`, direct-by-ID reads, and `live-events-ws.ts`.
 3. **One-Way Sandboxes**: Each `runGeneration` binds a fresh `sandboxClaimName` (`neverReturnToPool: true`), aligned with Delegra's Kubernetes v1beta1 `SandboxClaim` one-way lifecycle.
 4. **Fail-Closed `reuseRefs` Snapshot Freezing**: Every explicit reference is authorized against the employee's *current* read permissions during `createTask` / `createFollowup` and frozen into the intent `payload` before the short-lived RFC 8693 token expires.
 5. **Zero-Credential Agent Environment**: Expert runs inherit Delegra's zero-trust gateway proxy lease model — no upstream API keys or employee IAM subject tokens are injected into the sandbox environment.

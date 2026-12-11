@@ -82,6 +82,7 @@ export function encodeInventory(value) {
 }
 
 export function decodeInventory(source) {
+  source = source.replace(/\r\n/g, "\n");
   const json = source.startsWith(sourceHeader) ? source.slice(sourceHeader.length) : source;
   return JSON.parse(json);
 }

@@ -66,6 +66,19 @@ test("a relocated copy of the provider inputs computes the same attestations", a
   assert.equal(checked.status, 0, checked.stderr);
 });
 
+test("Grok launcher attestation is stable across Windows CRLF checkout conversion", async t => {
+  const relocated = relocatedPackage(t);
+  const launcher = join(relocated, "src/providers/grok/launcher.cjs");
+  const original = readFileSync(launcher, "utf8");
+  writeFileSync(launcher, original.replace(/\r?\n/gu, "\r\n"));
+
+  assert.equal(
+    (await acpxReleaseAttestation("grok", relocated)).commandDigest,
+    manifest.profiles.grok.commandDigest,
+  );
+  assert.equal(generate(relocated, "--check").status, 0);
+});
+
 test("the attestations bind no Paperclip source beyond the Grok launcher", async () => {
   for (const agent of ["copilot", "pi", "kimi"]) {
     const { declaration } = await acpxReleaseAttestation(agent, packageRoot);

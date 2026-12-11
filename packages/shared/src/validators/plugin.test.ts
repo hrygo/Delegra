@@ -364,6 +364,7 @@ describe("sandbox provider capability declaration validators", () => {
     const parsed = pluginManifestV1Schema.parse(
       buildSandboxProviderManifest({
         sandboxCapabilities: {
+          perTaskIsolation: true,
           reusableLeases: true,
           nativeSyncIn: true,
           nativeSyncOut: false,
@@ -375,6 +376,7 @@ describe("sandbox provider capability declaration validators", () => {
     );
 
     expect(parsed.environmentDrivers?.[0]?.sandboxCapabilities).toEqual({
+      perTaskIsolation: true,
       reusableLeases: true,
       nativeSyncIn: true,
       nativeSyncOut: false,

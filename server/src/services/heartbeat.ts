@@ -822,6 +822,7 @@ export interface HeartbeatServiceOptions {
     stage: "claim" | "dispatch";
   }) => Promise<void>;
   pluginWorkerManager?: PluginWorkerManager;
+  verifyEmployeeExpertIsolationBinding?: Parameters<typeof selectHeartbeatEnvironment>[1]["verifyEmployeeExpertIsolationBinding"];
   environmentRuntime?: HeartbeatEnvironmentRuntime;
   runtimeEnv?: Record<string, string | undefined>;
   /**
@@ -2856,6 +2857,8 @@ export function heartbeatService(
               projectWorkspaceId: issueContext.projectWorkspaceId,
               executionWorkspaceId: freshWorkspace?.mode === "fresh_isolated_workspace" ? null : issueContext.executionWorkspaceId,
               executionWorkspacePreference: freshWorkspace?.mode === "fresh_isolated_workspace" ? "create_new" : issueContext.executionWorkspacePreference,
+              originKind: issueContext.originKind,
+              originId: issueContext.originId,
             }
           : null;
         return { requestedExecutionWorkspaceMode, issueRef };
@@ -2899,6 +2902,7 @@ export function heartbeatService(
           },
           config: { config, sourceWorkspaceConfig, issueAssigneeOverrides },
           services: { executionWorkspacesSvc, environmentsSvc, instanceSettings, findSharedWorkspaceHolder, findExecutionWorkspaceHolder },
+          verifyEmployeeExpertIsolationBinding: options.verifyEmployeeExpertIsolationBinding,
         }));
         return { ...selection, sourceWorkspaceConfig };
       };

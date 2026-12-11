@@ -39,6 +39,16 @@ describe("a saved-work recovery the queue has not reached", () => {
   });
   afterEach(() => { vi.unstubAllEnvs(); });
 
+  it("keeps private employee-expert native issues out of ordinary assigned-work recovery", async () => {
+    const f = await failedRemotePreparation();
+    await db.update(issues).set({ originKind: "employee_expert_task", originId: "task_private_test" })
+      .where(eq(issues.id, f.issueId));
+    const sweep = assignedWorkSweep(db, { enqueueWakeup: async () => null });
+
+    expect(await sweep.checkIssue({ companyId: f.companyId, issueId: f.issueId })).toBeNull();
+    expect((await sweep.listSuspects({ companyId: f.companyId }, null, 50)).map(row => row.id)).not.toContain(f.issueId);
+  });
+
   async function stagingShape(stoppedAgoMs: number, clock: { now?: () => Date } = {}) {
     const f = await failedRemotePreparation();
     const finishedAt = new Date(Date.now() - stoppedAgoMs);

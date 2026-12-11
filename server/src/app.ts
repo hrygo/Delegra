@@ -24,16 +24,28 @@ import {
   createPgEmployeeExpertsAdapters,
   createPgEmployeeExpertsStore,
 } from "./services/employee-experts-store.js";
-import { createRuntimeIsolationProbe } from "./services/employee-expert-isolation.js";
+import {
+  createEmployeeExpertIsolationBinding,
+  createRuntimeIsolationBindingResolver,
+  employeeExpertIsolationBindingsEqual,
+  employeeExpertIsolationProviderManifestDigest,
+  isVerifiedKubernetesEmployeeExpertEnvironment,
+  isVerifiedKubernetesPerTaskIsolationProvider,
+  resolveEmployeeExpertIsolationEnvironmentId,
+} from "./services/employee-expert-isolation.js";
+import { resolvePluginSandboxProviderDriverByKey } from "./services/plugin-environment-driver.js";
 import { createEmployeeExpertDispatchWorker } from "./services/employee-expert-dispatch-worker.js";
-import { createPgEmployeeExpertRunnerBridge } from "./services/employee-expert-runner-bridge.js";
+import {
+  createPgEmployeeExpertRunnerBridge,
+  type AcquireExpertGatewayLeaseInput,
+} from "./services/employee-expert-runner-bridge.js";
 import { connectionEventWakeRoutes } from "./routes/connection-event-wake.js";
 import { registerGitHubReviewProjectionWork } from "./services/chat-channels/github/review-projection-work.js";
 import { finishServiceShutdown } from "./shutdown.js";
 import { promptInjectionPreventionRoutes } from "./routes/prompt-injection-prevention.js";
 import { voiceSessionRoutes, voiceWebhookRoutes } from "./routes/voice-sessions.js";
-import { eq } from "drizzle-orm";
-import { chatEndpoints, dedicatedDbConnectionStats } from "@paperclipai/db";
+import { and, eq } from "drizzle-orm";
+import { agents, chatEndpoints, dedicatedDbConnectionStats, environments } from "@paperclipai/db";
 import { fastResponseRoutes } from "./routes/fast-responses.js";
 import { fastResponseService } from "./services/fast-responses.js";
 import { createDeliveryWorkCoordinator } from "./services/delivery-work-coordinator.js";
@@ -488,6 +500,15 @@ export function createManagedBundledPluginWorkerRecovery(input: {
   };
 }
 
+const DEFAULT_EXPERT_TASKS_PER_MINUTE = 30;
+
+function resolveExpertTaskRateLimit(env: NodeJS.ProcessEnv): { windowMs: number; max: number } | undefined {
+  const raw = env.DELEGRA_EXPERT_TASK_RATE_LIMIT_PER_MINUTE;
+  const parsed = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
+  const perMinute = Number.isFinite(parsed) ? Math.max(0, Math.floor(parsed)) : DEFAULT_EXPERT_TASKS_PER_MINUTE;
+  return perMinute > 0 ? { windowMs: 60_000, max: perMinute } : undefined;
+}
+
 export async function createApp(
   db: Db,
   opts: {
@@ -674,6 +695,86 @@ export async function createApp(
       instanceId: opts.instanceId,
     });
   app.locals.employeeTokenExchange = employeeTokenExchange;
+  const resolveEmployeeExpertIsolationBinding = createRuntimeIsolationBindingResolver({
+    resolveKubernetesSandboxIsolationBinding: async ({ orgId, expertId, environmentId }) => {
+      const settings = await instanceSettingsService(db).get();
+      const [agent] = await db.select({
+        companyId: agents.companyId,
+        adapterType: agents.adapterType,
+        lifecycleState: agents.lifecycleState,
+        defaultEnvironmentId: agents.defaultEnvironmentId,
+      }).from(agents).where(and(eq(agents.id, expertId), eq(agents.companyId, orgId))).limit(1);
+      if (
+        !agent
+        || agent.adapterType !== "paperclip_runner"
+        || agent.lifecycleState !== "ready"
+      ) return null;
+
+      const [localEnvironment] = await db.select({ id: environments.id }).from(environments)
+        .where(and(eq(environments.driver, "local"), eq(environments.status, "active"))).limit(1);
+      if (!localEnvironment) return null;
+      const envs = environmentService(db);
+      const [managedSandboxEnvironment, kubernetesEnvironment] = await Promise.all([
+        settings.experimental?.enableManagedSandboxOnly
+          ? envs.findManagedSandboxEnvironment(orgId)
+          : Promise.resolve(null),
+        envs.findKubernetesEnvironment(orgId),
+      ]);
+      const selectedEnvironmentId = environmentId ?? resolveEmployeeExpertIsolationEnvironmentId({
+        executionMode: settings.general?.executionMode,
+        agentDefaultEnvironmentId: agent.defaultEnvironmentId,
+        instanceDefaultEnvironmentId: settings.defaultEnvironmentId,
+        localEnvironmentId: localEnvironment.id,
+        managedSandboxOnly: settings.experimental?.enableManagedSandboxOnly === true,
+        managedSandboxEnvironmentId: managedSandboxEnvironment?.id ?? null,
+        kubernetesEnvironmentId: kubernetesEnvironment?.id ?? null,
+      });
+      if (!selectedEnvironmentId) return null;
+
+      const [environment] = await db.select({
+        id: environments.id,
+        driver: environments.driver,
+        status: environments.status,
+        config: environments.config,
+        envVars: environments.envVars,
+      }).from(environments).where(and(
+        eq(environments.id, selectedEnvironmentId),
+        eq(environments.status, "active"),
+      )).limit(1);
+      if (!environment || environment.driver !== "sandbox" || environment.status !== "active") return null;
+      if (!isVerifiedKubernetesEmployeeExpertEnvironment(environment.config)) return null;
+
+      const provider = await resolvePluginSandboxProviderDriverByKey({
+        db,
+        driverKey: "kubernetes",
+        workerManager,
+        requireRunning: true,
+      });
+      if (!provider) return null;
+      const supportedMethods = workerManager.getWorker(provider.plugin.id)?.supportedMethods ?? [];
+      if (!isVerifiedKubernetesPerTaskIsolationProvider({
+        pluginKey: provider.plugin.pluginKey,
+        perTaskIsolation: provider.driver.sandboxCapabilities?.perTaskIsolation,
+        reusableLeases: provider.driver.sandboxCapabilities?.reusableLeases,
+        supportedMethods,
+      })) return null;
+      return createEmployeeExpertIsolationBinding({
+        environmentId: environment.id,
+        environmentConfig: environment.config,
+        environmentEnvVars: environment.envVars,
+        provider: {
+          pluginId: provider.plugin.id,
+          pluginKey: provider.plugin.pluginKey,
+          pluginVersion: provider.plugin.version,
+          manifestDigest: employeeExpertIsolationProviderManifestDigest(provider.plugin.manifestJson),
+          driverKey: "kubernetes",
+          perTaskIsolation: true,
+          reusableLeases: false,
+          supportedMethods,
+        },
+      });
+    },
+  });
   const employeeExpertsStore = createPgEmployeeExpertsStore(db);
   const employeeExpertsAdapters = createPgEmployeeExpertsAdapters(db);
   const employeeExperts =
@@ -683,7 +784,8 @@ export async function createApp(
       verifyCredential: employeeTokenExchange.verifyCredential,
       listOrgExperts: employeeExpertsAdapters.listOrgExperts,
       checkSessionScope: employeeExpertsAdapters.checkSessionScope,
-      isIsolationVerified: createRuntimeIsolationProbe(),
+      resolveIsolationBinding: (target) => resolveEmployeeExpertIsolationBinding(target),
+      taskRateLimit: resolveExpertTaskRateLimit(process.env),
     });
   app.locals.employeeExperts = employeeExperts;
   app.use(
@@ -697,18 +799,87 @@ export async function createApp(
   const agentLifecycle = startAgentLifecycle(db, createLifecycleDriver(db, workerManager), () => lifecyclePluginsReady && !isWarmStandby() && !isIdleTaskDrainActive());
   const connectionIntentHeartbeat = heartbeatService(db, {
     pluginWorkerManager: workerManager,
+    verifyEmployeeExpertIsolationBinding: async ({ orgId, expertId, binding }) =>
+      employeeExpertIsolationBindingsEqual(binding, await resolveEmployeeExpertIsolationBinding({
+        orgId,
+        expertId,
+        environmentId: binding.environmentId,
+      })),
   });
+  // Zero-trust expert gateway. When upstream model credentials are configured,
+  // every expert run receives a one-time proxy session token bound to the
+  // pre-planned heartbeat_runs.id; without configuration no lease is issued
+  // (local/dev runtimes keep their existing credential path).
+  const expertGatewayAllowedModels = (process.env.DELEGRA_GATEWAY_EXPERT_ALLOWED_MODELS ?? "")
+    .split(",")
+    .map((model) => model.trim())
+    .filter(Boolean);
+  const expertGatewayUpstreamHeaders = (() => {
+    const headers: Record<string, string> = {};
+    const rawHeaders = process.env.DELEGRA_GATEWAY_UPSTREAM_HEADERS?.trim();
+    if (rawHeaders) {
+      try {
+        const parsed: unknown = JSON.parse(rawHeaders);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+            if (key.trim() && typeof value === "string" && value.trim()) headers[key.trim()] = value;
+          }
+        }
+      } catch {
+        logger.warn("DELEGRA_GATEWAY_UPSTREAM_HEADERS is not valid JSON; expert gateway leases will be denied.");
+      }
+    }
+    const authorization = process.env.DELEGRA_GATEWAY_UPSTREAM_AUTHORIZATION?.trim();
+    if (authorization) headers.Authorization = authorization;
+    return headers;
+  })();
+  const expertGatewayLeaseEnabled = Object.keys(expertGatewayUpstreamHeaders).length > 0;
+  const acquireExpertGatewayLease = async (input: AcquireExpertGatewayLeaseInput) => {
+    if (!expertGatewayLeaseEnabled) return null;
+    let agentModel = "";
+    try {
+      const [agent] = await db
+        .select({ adapterConfig: agents.adapterConfig })
+        .from(agents)
+        .where(and(eq(agents.companyId, input.task.orgId), eq(agents.id, input.task.expertId)))
+        .limit(1);
+      const configured = agent?.adapterConfig.model ?? agent?.adapterConfig.modelId;
+      if (typeof configured === "string" && configured.trim()) agentModel = configured.trim();
+    } catch (error) {
+      logger.warn(
+        { err: error instanceof Error ? error.message : String(error), expertId: input.task.expertId },
+        "failed to read expert model for gateway lease; falling back to wildcard model scope",
+      );
+    }
+    const allowedModels = expertGatewayAllowedModels.length > 0
+      ? expertGatewayAllowedModels
+      : agentModel ? [agentModel] : ["*"];
+    const lease = await expertGatewayAuthz.issueLease({
+      runId: input.runId,
+      runGeneration: input.runGeneration,
+      agentId: input.task.expertId,
+      companyId: input.task.orgId,
+      userId: input.task.responsibleUserId,
+      allowedModels,
+      wireApi: "responses",
+      resolveUpstreamHeaders: () =>
+        Object.keys(expertGatewayUpstreamHeaders).length > 0 ? expertGatewayUpstreamHeaders : null,
+    });
+    return { sessionToken: lease.sessionToken, leaseExpiresAt: lease.leaseExpiresAt };
+  };
   const employeeExpertRunnerBridge = createPgEmployeeExpertRunnerBridge({
     db,
     store: employeeExpertsStore,
     heartbeat: connectionIntentHeartbeat,
     expertGatewayAuthz,
+    acquireGatewayLease: acquireExpertGatewayLease,
   });
   const employeeExpertDispatchWorker = createEmployeeExpertDispatchWorker({
     store: employeeExpertsStore,
-    isIsolationVerified: createRuntimeIsolationProbe(),
+    resolveIsolationBinding: (target) => resolveEmployeeExpertIsolationBinding(target),
     dispatchRun: employeeExpertRunnerBridge.dispatchRun,
     onCancelRun: employeeExpertRunnerBridge.onCancelRun,
+    reconcileTerminalRuns: employeeExpertRunnerBridge.reconcileTerminalRuns,
   });
   app.locals.employeeExpertRunnerBridge = employeeExpertRunnerBridge;
   app.locals.employeeExpertDispatchWorker = employeeExpertDispatchWorker;

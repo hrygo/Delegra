@@ -23,6 +23,7 @@ import {
   type ExpertCallableReason,
   type ExpertDisclosureState,
 } from "./employee-experts.js";
+import type { EmployeeExpertIsolationBinding } from "./employee-expert-isolation.js";
 import {
   buildIsolatedEmployeeTaskExecutionContext,
   type IsolatedEmployeeTaskExecutionContext,
@@ -107,6 +108,7 @@ export interface EmployeeExpertsStore {
     reuseRefs: string[];
     reuseRefSnapshots?: readonly ReadOnlyReuseRefSnapshot[];
     executionContext?: IsolatedEmployeeTaskExecutionContext;
+    isolationBinding?: EmployeeExpertIsolationBinding;
     beforeCommitHook?: () => Promise<void> | void;
   }): Promise<{ created: boolean; receipt: IdempotencyReceiptRecord; task: EmployeeExpertTaskRecord }>;
   cancelTask(input: {
@@ -327,6 +329,7 @@ export function createInMemoryEmployeeExpertsStore(): EmployeeExpertsStore {
           reuseRefs: [...input.reuseRefs],
           reuseRefSnapshots: input.reuseRefSnapshots ? [...input.reuseRefSnapshots] : [],
           executionContext,
+          ...(input.isolationBinding ? { isolationBinding: input.isolationBinding } : {}),
           requestId: input.receipt.requestId,
         },
         status: "pending",
@@ -711,6 +714,7 @@ export function createPgEmployeeExpertsStore(db: Db): EmployeeExpertsStore {
               reuseRefs: [...input.reuseRefs],
               reuseRefSnapshots: input.reuseRefSnapshots ? [...input.reuseRefSnapshots] : [],
               executionContext,
+              ...(input.isolationBinding ? { isolationBinding: input.isolationBinding } : {}),
               requestId: input.receipt.requestId,
             },
             status: "pending",

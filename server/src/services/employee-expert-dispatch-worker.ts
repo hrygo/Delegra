@@ -6,6 +6,9 @@ import {
 import {
   buildIsolatedEmployeeTaskExecutionContext,
   deriveExpertNativeIssueUuidV5,
+  employeeExpertIsolationBindingsEqual,
+  isEmployeeExpertIsolationBinding,
+  type EmployeeExpertIsolationBinding,
   type IsolatedEmployeeTaskExecutionContext,
   type ReadOnlyReuseRefSnapshot,
 } from "./employee-expert-isolation.js";
@@ -25,6 +28,7 @@ export interface DispatchRunRequest {
   intent: DispatchIntentRecord;
   nativeIssueId: string;
   executionContext: IsolatedEmployeeTaskExecutionContext;
+  isolationBinding?: EmployeeExpertIsolationBinding;
   reuseRefSnapshots: readonly ReadOnlyReuseRefSnapshot[];
 }
 
@@ -52,13 +56,20 @@ export interface EmployeeExpertDispatchWorkerOptions {
   heartbeatIntervalMs?: number;
   maxAttempts?: number;
   backoffBaseMs?: number;
-  isIsolationVerified?: () => boolean;
+  isIsolationVerified?: (target: { orgId: string; expertId: string }) => boolean | Promise<boolean>;
+  resolveIsolationBinding?: (target: {
+    orgId: string;
+    expertId: string;
+    environmentId: string;
+  }) => Promise<EmployeeExpertIsolationBinding | null>;
   /** Dispatches a private isolated expert run and returns its created heartbeat_runs.id. */
   dispatchRun: (request: DispatchRunRequest) => Promise<{ runId: string }>;
   /** Stops an active run and revokes its zero-trust gateway proxy lease on cancel. */
   onCancelRun?: (request: CancelRunRequest) => Promise<void> | void;
   /** Optional classifier for transient vs. permanent dispatch errors. */
   isTransientError?: (error: unknown) => boolean;
+  /** Reconciles terminal runs so process restarts cannot lose result publication. */
+  reconcileTerminalRuns?: () => Promise<void>;
   now?: () => number;
 }
 
@@ -241,7 +252,17 @@ export function createEmployeeExpertDispatchWorker(options: EmployeeExpertDispat
     }
 
     // 3. Enforce fail-closed isolation verification before starting any run.
-    if (options.isIsolationVerified && !options.isIsolationVerified()) {
+    const expectedBinding = intent.payload?.isolationBinding;
+    const currentBinding = options.resolveIsolationBinding && isEmployeeExpertIsolationBinding(expectedBinding)
+      ? await options.resolveIsolationBinding({
+        orgId: task.orgId,
+        expertId: task.expertId,
+        environmentId: expectedBinding.environmentId,
+      })
+      : null;
+    if ((options.resolveIsolationBinding && !employeeExpertIsolationBindingsEqual(expectedBinding, currentBinding))
+      || (!options.resolveIsolationBinding && options.isIsolationVerified
+        && !await options.isIsolationVerified({ orgId: task.orgId, expertId: task.expertId }))) {
       const err = new EmployeeExpertsError(
         "EXPERT_ISOLATION_UNVERIFIED",
         "Target runner cannot verify cross-session context isolation.",
@@ -271,6 +292,7 @@ export function createEmployeeExpertDispatchWorker(options: EmployeeExpertDispat
         intent,
         nativeIssueId,
         executionContext,
+        ...(isEmployeeExpertIsolationBinding(expectedBinding) ? { isolationBinding: expectedBinding } : {}),
         reuseRefSnapshots,
       });
       const marked = await options.store.markDispatchIntentDispatched({
@@ -282,10 +304,17 @@ export function createEmployeeExpertDispatchWorker(options: EmployeeExpertDispat
       if (marked) {
         counters.dispatched += 1;
       } else {
+        if (options.onCancelRun) {
+          await Promise.resolve(options.onCancelRun({
+            task: { ...task, runId },
+            intent,
+            nativeIssueId,
+          })).catch(() => undefined);
+        }
         await options.store.completeDispatchIntent({
           ...intentKey,
           status: "failed",
-          lastError: "EXPERT_RUN_GENERATION_STALE",
+          lastError: task.cancelRequested ? "EXPERT_TASK_CANCELLED_DURING_DISPATCH" : "EXPERT_RUN_GENERATION_STALE",
           now,
         });
         counters.failed += 1;
@@ -355,6 +384,8 @@ export function createEmployeeExpertDispatchWorker(options: EmployeeExpertDispat
       failed: 0,
     };
 
+    await options.reconcileTerminalRuns?.();
+
     const { claimed, deadLettered } = await options.store.claimNextDispatchIntents({
       workerId,
       limit: batchSize,
@@ -392,7 +423,7 @@ export function createEmployeeExpertDispatchWorker(options: EmployeeExpertDispat
     timer = setInterval(() => {
       if (polling) return;
       polling = true;
-      void pollOnce().finally(() => {
+      void pollOnce().catch(() => undefined).finally(() => {
         polling = false;
       });
     }, pollIntervalMs);

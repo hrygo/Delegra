@@ -1160,6 +1160,41 @@ export function findReusableSandboxLeaseId(input: {
   });
 }
 
+export interface ExpertGatewayLeaseSnapshot {
+  sessionToken: string;
+  runGeneration: number;
+}
+
+/**
+ * Reads the one-time zero-trust gateway lease an employee expert run carries in
+ * its `context_snapshot`. Only the K8s plugin consumes it (Secret + tmpfs); the
+ * sandbox environment never receives upstream model credentials.
+ */
+export async function readExpertGatewayLeaseForRun(
+  db: Db,
+  heartbeatRunId: string | null | undefined,
+): Promise<ExpertGatewayLeaseSnapshot | null> {
+  if (!heartbeatRunId) return null;
+  const [row] = await db
+    .select({ contextSnapshot: heartbeatRuns.contextSnapshot })
+    .from(heartbeatRuns)
+    .where(eq(heartbeatRuns.id, heartbeatRunId))
+    .limit(1);
+  const snapshot = row?.contextSnapshot;
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return null;
+  const record = snapshot as Record<string, unknown>;
+  const sessionToken = record.expertGatewayProxySessionToken;
+  const runGeneration = record.expertGatewayRunGeneration;
+  if (
+    typeof sessionToken !== "string"
+    || sessionToken.trim().length === 0
+    || typeof runGeneration !== "number"
+    || !Number.isInteger(runGeneration)
+    || runGeneration < 1
+  ) return null;
+  return { sessionToken, runGeneration };
+}
+
 function createLocalEnvironmentDriver(db: Db): EnvironmentRuntimeDriver {
   const environmentsSvc = environmentService(db);
 
@@ -2002,6 +2037,7 @@ function createSandboxEnvironmentDriver(
             });
           }
         }
+        const expertGatewayLease = await readExpertGatewayLeaseForRun(db, input.heartbeatRunId);
         const acquiredLease = providerLease ?? await createOwnedSandbox(db, {
           companyId: input.companyId, environmentId: input.environment.id,
           heartbeatRunId: input.heartbeatRunId, issueId: input.issueId, executionWorkspaceId: input.executionWorkspaceId,
@@ -2037,6 +2073,12 @@ function createSandboxEnvironmentDriver(
                 // environment's default adapter image (a pi agent then runs in the
                 // opencode image and the harness binary is missing at exec time).
                 adapterType: input.adapterType ?? undefined,
+                ...(expertGatewayLease
+                  ? {
+                      runGeneration: expertGatewayLease.runGeneration,
+                      proxySessionToken: expertGatewayLease.sessionToken,
+                    }
+                  : {}),
                 ...(input.resolveSnapshotIdentity ? { resolveSnapshotIdentity: true } : {}),
                 // Forward a caller deadline so the provider configures a provider-side
                 // expiry at or before it and returns the real provider expiry.
@@ -3609,6 +3651,7 @@ function createPluginEnvironmentDriver(
           resumed = undefined;
         }
       }
+      const expertGatewayLease = await readExpertGatewayLeaseForRun(db, input.heartbeatRunId);
       const providerLease = resumed ?? await createOwnedSandbox(db, {
         companyId: input.companyId, environmentId: input.environment.id, heartbeatRunId: input.heartbeatRunId,
         issueId: input.issueId, executionWorkspaceId: input.executionWorkspaceId,
@@ -3632,6 +3675,12 @@ function createPluginEnvironmentDriver(
         executionWorkspaceId: input.executionWorkspaceId ?? undefined,
         adapterType: input.adapterType ?? undefined,
         executionWorkspaceSettings: input.executionWorkspaceSettings,
+        ...(expertGatewayLease
+          ? {
+              runGeneration: expertGatewayLease.runGeneration,
+              proxySessionToken: expertGatewayLease.sessionToken,
+            }
+          : {}),
         ...(lifecyclePolicy.mode === "warm" ? { runnerLifecyclePolicy: lifecyclePolicy } : {}),
         // Forward a caller deadline so the provider configures a provider-side
         // expiry at or before it and returns the real provider expiry.
