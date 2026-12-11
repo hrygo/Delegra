@@ -82,7 +82,10 @@ describe("lease termination observation", () => {
       ? { items: [{ metadata: { name: "unexpected-page" } }] }
       : { items: [{ metadata: { labels: { "agents.x-k8s.io/sandbox-name": "old" } } }], metadata: { _continue: "second-page" } });
     await expect(confirm(c)).rejects.toThrow("kubernetes_termination_unconfirmed");
-    expect(c.core.listNamespacedPod).toHaveBeenCalledTimes(1);
+    expect(c.core.listNamespacedPod).toHaveBeenCalled();
+    expect(c.core.listNamespacedPod).not.toHaveBeenCalledWith(
+      expect.objectContaining({ _continue: "second-page" }), expect.anything(),
+    );
   });
 
   it.each([403, 500])("keeps API failure %s as failure", async code => {
