@@ -100,6 +100,19 @@ docker buildx imagetools inspect "ghcr.io/hrygo/delegra-server:${RELEASE_VERSION
 | `expertZeroTrust.gatewayProxyUrl` | 无 | `http://delegra-gateway-proxy.paperclip.svc:8443`（仅代理端启用 L7 TLS 时改 `https://`） | 控制面 Kubernetes 执行环境配置 |
 | `capacityAdmission.quotaName` | `paperclip-quota`（已与 [`capacity-admission.ts`](../packages/plugins/sandbox-providers/kubernetes/src/capacity-admission.ts) 默认值对齐） | `paperclip-quota` | 控制面 Kubernetes 执行环境配置 |
 
+控制面零信任专家网关发放与任务限流环境变量：设置任一 `DELEGRA_GATEWAY_UPSTREAM_*` 后，每个专家任务在插入 `heartbeat_runs` 前即绑定一次性 `proxySessionToken`，由 K8s provider 通过 Secret + tmpfs 投递到 `/run/delegra-auth/lease-token`；未配置时本地/开发运行时保持原有凭据路径。
+
+私有员工专家任务当前强制使用非 WarmPool 的 per-task 隔离配置：`runnerLifecycleMode=per_turn`、`reuseLease=false`、`warmPool.enabled=false` 且启用 `expertZeroTrust`。Kubernetes `SandboxWarmPool` 仍可用于普通 per-turn 任务的启动加速，但不能用于私有员工专家任务；这样可避免将预热 Pod 的领取语义误认为跨任务上下文可复用。
+
+| 环境变量 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `DELEGRA_GATEWAY_UPSTREAM_AUTHORIZATION` | 未设 | 网关代理转发 `/v1/responses` 的上游 `Authorization` 头；设置后启用专家网关 lease 发放。 |
+| `DELEGRA_GATEWAY_UPSTREAM_HEADERS` | 未设 | JSON 对象形式的附加上游头，与上一条合并（同名头后者覆盖）。 |
+| `DELEGRA_GATEWAY_EXPERT_ALLOWED_MODELS` | 未设（回退专家 agent 的 `adapterConfig.model`，再回退 `*`） | 逗号分隔的上游模型白名单；`authorize` 对白名单外模型返回 `403 MODEL_NOT_ALLOWED`。 |
+| `DELEGRA_EXPERT_TASK_RATE_LIMIT_PER_MINUTE` | `30` | 每个员工主体（org + issuer + subject）每分钟新建任务上限；`0` 关闭。超限返回 `429 EXPERT_RATE_LIMITED`。 |
+
+当前上游凭据按控制面全局配置；若需按员工身份解析（例如 AI 连接 / RFC 8693 令牌），后续应将 `resolveUpstreamHeaders` 替换为按 `userId` 查询的解密凭据解析器。
+
 ### 5.3 ExternalSecret 密钥契约（[`deploy/k8s/overlays/prod/external-secrets.yaml`](../deploy/k8s/overlays/prod/external-secrets.yaml)）
 
 | Target Secret | 消费组件 | 外部密钥路径与轮换说明 |

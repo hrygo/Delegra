@@ -1,3 +1,4 @@
+import { codexDurableDriverMatches } from "../../vendor/paperclip-runner/index.js";
 import { currentControllerProcess } from "../controller-process-identity.js";
 import { settleReattachRun } from "../heartbeat/run-admission.js";
 import { remoteRecoveryLeaseMismatch } from "./remote-recovery-lease-mismatch.js";
@@ -8156,7 +8157,9 @@ export function providerSessionIdentityFromDurableProviderState(input: {
         state.activeProviderTurnId !== null ||
         state.ambiguousTurnStartPending === true ||
         config.provider !== input.execution.provider.kind ||
-        config.driver !== expectedDriver
+        !(input.execution.provider.kind === "codex"
+          ? codexDurableDriverMatches(config.driver, config.launchPolicy)
+          : config.driver === expectedDriver)
       ) {
         return emptyIdentity();
       }
@@ -8468,6 +8471,10 @@ export function shouldRestoreNativeHarnessBackupIntoSandbox(input: {
   migratedSessionContinuation?: boolean;
   retiredSourceContinuation?: boolean;
 }): boolean {
+  // A Kubernetes WarmPool hit is still a fresh, per-run sandbox lease. The
+  // pool accelerates acquisition; it does not make the claimed pod reusable.
+  // Restore based on lease lifecycle and verified backup availability, never
+  // on poolHit metadata.
   return (
     input.acquisitionOutcome === "created" &&
     (input.reusableLeaseConfigured === false || input.migratedSessionContinuation === true

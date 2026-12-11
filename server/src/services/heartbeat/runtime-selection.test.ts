@@ -851,6 +851,26 @@ describe.skipIf(!support.supported)("heartbeat runtime selection boundary", () =
     expect(await coordinators(run.id)).toHaveLength(0);
   });
 
+  it("destroys a per-turn sandbox after a WarmPool hit", async () => {
+    const { input } = await fixture();
+    input.workspace.executionTarget = {
+      ...sandbox,
+      reusableLeaseConfigured: false,
+      effectiveCapabilities: { reusableLeases: false },
+      // poolHit describes startup provenance, not a reusable environment lease.
+      poolHit: true,
+    } as never;
+    input.beforeNativeRuntimeSelection = async () => { throw new Error("selection interrupted"); };
+    await expect(selectHeartbeatRuntime(db, input)).rejects.toThrow("selection interrupted");
+    expect(input.onNativeLifecycleSelected).toHaveBeenCalledWith({
+      provider: "codex",
+      harness: "codex_app_server",
+      lifecycleMode: "per_turn",
+      sandboxResource: "destroy_after_turn",
+    });
+    expect(input.onProviderResourceDisposition).toHaveBeenCalledWith("destroy");
+  });
+
   it("retains native admission and teardown state if workspace sync preparation fails", async () => {
     const { input, run } = await fixture();
     input.workspace.executionTarget = sandbox;

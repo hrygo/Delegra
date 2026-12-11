@@ -36,6 +36,11 @@ import { WORKSPACE_BUSY_RETRY_REASON } from "../../modules/run-dispatch/index.js
 import { WorkspaceBusyDeferral, type createHeartbeatRetries } from "./retries.js";
 import { ConfigurationIncompleteFailure } from "./run-preparation.js";
 import { resolveNativeRecoveryExecutionWorkspaceBinding, resolveExecutionWorkspaceReuseRequestForIssue, WorkspaceValidationFailure } from "./workspaces.js";
+import {
+  employeeExpertIsolationEnvironmentConfigDigest,
+  isEmployeeExpertIsolationBinding,
+  type EmployeeExpertIsolationBinding,
+} from "../employee-expert-isolation.js";
 
 type Issue = typeof issues.$inferSelect;
 
@@ -64,7 +69,7 @@ export interface HeartbeatEnvironmentSelectionInput {
     "id" | "companyId" | "adapterType" | "adapterConfig" | "defaultEnvironmentId">;
   task: {
     freshWorkspace?: import("../fresh-workspace-continuation.js").ContinuationReadiness | null;
-    issueRef: Pick<Issue, "id" | "projectWorkspaceId" | "executionWorkspaceId" | "executionWorkspacePreference"> | null;
+    issueRef: Pick<Issue, "id" | "projectWorkspaceId" | "executionWorkspaceId" | "executionWorkspacePreference" | "originKind" | "originId"> | null;
     issueContext: Pick<Issue, "assigneeAgentId" | "executionWorkspaceSettings"> | null;
     issueId: string | null;
     context: Record<string, unknown>;
@@ -96,6 +101,11 @@ export interface HeartbeatEnvironmentSelectionInput {
     findSharedWorkspaceHolder: ReturnType<typeof createHeartbeatRetries>["findSharedWorkspaceHolder"];
     findExecutionWorkspaceHolder: ReturnType<typeof createHeartbeatRetries>["findExecutionWorkspaceHolder"];
   };
+  verifyEmployeeExpertIsolationBinding?: (input: {
+    orgId: string;
+    expertId: string;
+    binding: EmployeeExpertIsolationBinding;
+  }) => Promise<boolean>;
 }
 
 function readNonEmptyString(value: unknown): string | null {
@@ -111,6 +121,27 @@ export async function selectHeartbeatEnvironment(db: Db, input: HeartbeatEnviron
   } = input.policy;
   const { config, sourceWorkspaceConfig, issueAssigneeOverrides } = input.config;
   const { executionWorkspacesSvc, environmentsSvc, instanceSettings, findSharedWorkspaceHolder, findExecutionWorkspaceHolder } = input.services;
+  const employeeExpertTaskId = readNonEmptyString(run.contextSnapshot?.employeeExpertTaskId);
+  const isPrivateEmployeeExpertRun = input.task.issueRef?.originKind === "employee_expert_task" || employeeExpertTaskId !== null;
+  const rawEmployeeExpertIsolationBinding = run.contextSnapshot?.employeeExpertIsolationBinding;
+  let employeeExpertIsolationBinding: EmployeeExpertIsolationBinding | null = null;
+  if (isPrivateEmployeeExpertRun) {
+    if (input.task.issueRef?.originKind !== "employee_expert_task"
+      || !employeeExpertTaskId
+      || input.task.issueRef.originId !== employeeExpertTaskId
+      || !isEmployeeExpertIsolationBinding(rawEmployeeExpertIsolationBinding)
+      || !input.verifyEmployeeExpertIsolationBinding
+      || !await input.verifyEmployeeExpertIsolationBinding({
+        orgId: agent.companyId,
+        expertId: agent.id,
+        binding: rawEmployeeExpertIsolationBinding,
+      })) {
+      throw new ConfigurationIncompleteFailure("Private expert task isolation binding is unavailable or has drifted.", {
+        configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" },
+      });
+    }
+    employeeExpertIsolationBinding = rawEmployeeExpertIsolationBinding;
+  }
   // A native run's execution input is immutable once persisted. Recovery must therefore
   // restore the workspace bound to that input rather than consulting the issue's current
   // workspace pointer: a newer run may already have moved or cleared the issue binding while
@@ -232,7 +263,9 @@ export async function selectHeartbeatEnvironment(db: Db, input: HeartbeatEnviron
       configurationIncomplete: { reason: "native_recovery_environment_binding_mismatch" },
     });
   }
-  const environmentResolution = providerApiPlacement
+  const environmentResolution = employeeExpertIsolationBinding
+    ? { environmentId: employeeExpertIsolationBinding.environmentId, source: "run" as const }
+    : providerApiPlacement
     ? { environmentId: null, source: "default" as const }
     : admittedLease?.environmentId ? { environmentId: admittedLease.environmentId, source: "run" as const }
     : resolveExecutionWorkspaceEnvironmentId({
@@ -314,6 +347,11 @@ export async function selectHeartbeatEnvironment(db: Db, input: HeartbeatEnviron
           "cloud instance) before running agents; refusing to fall back to local execution.",
       );
     }
+    if (employeeExpertIsolationBinding && kubernetesEnvironment.id !== employeeExpertIsolationBinding.environmentId) {
+      throw new ConfigurationIncompleteFailure("Forced Kubernetes routing differs from the private expert task binding.", {
+        configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" },
+      });
+    }
     if (kubernetesEnvironment.id !== selectedEnvironmentId) {
       logger.info(
         {
@@ -334,6 +372,16 @@ export async function selectHeartbeatEnvironment(db: Db, input: HeartbeatEnviron
       : selectedEnvironmentId
         ? await environmentsSvc.getById(selectedEnvironmentId)
         : null;
+  if (employeeExpertIsolationBinding && (
+    !selectedEnvironmentForConfig
+    || selectedEnvironmentForConfig.id !== employeeExpertIsolationBinding.environmentId
+    || employeeExpertIsolationEnvironmentConfigDigest(selectedEnvironmentForConfig.config, selectedEnvironmentForConfig.envVars)
+      !== employeeExpertIsolationBinding.environmentConfigDigest
+  )) {
+    throw new ConfigurationIncompleteFailure("Private expert task environment configuration differs from its accepted binding.", {
+      configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" },
+    });
+  }
   const nativeChatWorkspaceScope = controllerOnly ? null : await findNativeChatWorkspaceScope(db, {
     adapterType: agent.adapterType,
     environmentDriver: selectedEnvironmentForConfig?.driver ?? null,

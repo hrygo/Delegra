@@ -74,6 +74,15 @@ describePostgres("assigned-work invariant sweep", () => {
     return { companyId, agentId, issue, run };
   }
 
+  it("keeps private employee-expert native issues out of ordinary assigned-work recovery", async () => {
+    const f = await seedCompany();
+    const issueId = await f.issue({ originKind: "employee_expert_task", originId: "task_private_test" });
+    const sweep = assignedWorkSweep(db, { enqueueWakeup: async () => null });
+
+    expect(await sweep.checkIssue({ companyId: f.companyId, issueId })).toBeNull();
+    expect((await sweep.listSuspects({ companyId: f.companyId }, null, 50)).map((row) => row.id)).not.toContain(issueId);
+  }, 60_000);
+
   it("a deploy-interrupted in_progress task with nothing pending gets exactly one continuation; the stranded sweep leaves it", async () => {
     const f = await seedCompany();
     const issueId = await f.issue();

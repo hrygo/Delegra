@@ -132,7 +132,7 @@ export function expertGatewayAuthzRoutes(options: ExpertGatewayAuthzRoutesOption
       ) {
         res.status(400).json({
           decision: "deny",
-          code: "TASK_CANCELLED",
+          code: "INVALID_REQUEST",
           message:
             "Invalid gateway-authorize payload: runId, positive integer runGeneration, agentId, requestedModel, valid wireApi, and clientRequestId are required.",
           retryable: false,
