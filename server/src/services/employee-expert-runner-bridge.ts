@@ -1,5 +1,9 @@
-import { and, eq } from "drizzle-orm";
-import { agents, agentTaskSessions, heartbeatRuns, type Db } from "@paperclipai/db";
+import { randomUUID } from "node:crypto";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { agents, agentTaskSessions, employeeExpertTasks, heartbeatRuns, issueThreadInteractions, issues, type Db } from "@paperclipai/db";
+import { issueService } from "./issues.js";
+import { buildHeartbeatRunIssueComment } from "./heartbeat-run-summary.js";
+import { logger } from "../middleware/logger.js";
 import {
   EmployeeExpertsError,
   type EmployeeExpertTaskRecord,
@@ -7,6 +11,7 @@ import {
 } from "./employee-experts.js";
 import type { EmployeeExpertsStore } from "./employee-experts-store.js";
 import type { CancelRunRequest, DispatchRunRequest } from "./employee-expert-dispatch-worker.js";
+import { isEmployeeExpertIsolationBinding } from "./employee-expert-isolation.js";
 import {
   assembleExpertSessionContext,
   type AssembledExpertSessionContext,
@@ -25,14 +30,28 @@ export interface LoadedExpertRuntimeProfile {
 export interface PrivateHeartbeatRunLaunchInput {
   companyId: string;
   agentId: string;
-  scopeKind: "company";
-  issueId: null;
+  scopeKind: "issue";
+  issueId: string;
   nativeIssueId: string;
   responsibleUserId: string;
   contextSnapshot: Record<string, unknown>;
+  /** Pre-planned heartbeat_runs.id so the gateway lease can bind to it before insert. */
+  runId?: string;
+}
+
+export interface AcquireExpertGatewayLeaseInput {
+  task: EmployeeExpertTaskRecord;
+  runId: string;
+  runGeneration: number;
+}
+
+export interface ExpertGatewayLeaseGrant {
+  sessionToken: string;
+  leaseExpiresAt: string;
 }
 
 export interface EmployeeExpertRunnerBridgeDeps {
+  db?: Db;
   store: EmployeeExpertsStore;
   loadExpertProfile: (input: {
     orgId: string;
@@ -45,8 +64,13 @@ export interface EmployeeExpertRunnerBridgeDeps {
     adapterType: string;
     taskKey: string;
   }) => Promise<Record<string, unknown> | null>;
+  ensurePrivateNativeIssue: (input: { task: EmployeeExpertTaskRecord; nativeIssueId: string }) => Promise<void>;
   launchPrivateHeartbeatRun: (input: PrivateHeartbeatRunLaunchInput) => Promise<{ runId: string }>;
   cancelHeartbeatRun: (runId: string, reason: string) => Promise<void> | void;
+  /** Issues a one-time zero-trust gateway lease; return null when this runtime has no gateway. */
+  acquireGatewayLease?: (
+    input: AcquireExpertGatewayLeaseInput,
+  ) => Promise<ExpertGatewayLeaseGrant | null> | ExpertGatewayLeaseGrant | null;
   revokeGatewayRun?: (
     runId: string,
     reason: "cancelled" | "auth_revoked" | "budget_exhausted" | "expired",
@@ -187,8 +211,9 @@ function readCompactionHints(
 export function buildPrivateExpertRunContextSnapshot(input: {
   task: EmployeeExpertTaskRecord;
   assembled: AssembledExpertSessionContext;
+  isolationBinding?: DispatchRunRequest["isolationBinding"];
 }): Record<string, unknown> {
-  const { task, assembled } = input;
+  const { task, assembled, isolationBinding } = input;
   return {
     // Stage B2 ACL defense-in-depth markers (checked by employee-expert-acl.ts).
     employeeExpertTaskId: task.taskId,
@@ -198,6 +223,7 @@ export function buildPrivateExpertRunContextSnapshot(input: {
     // Stage B3 session/isolation/context binding.
     taskId: task.taskId,
     taskKey: assembled.taskKey,
+    issueId: assembled.nativeIssueId,
     nativeIssueId: assembled.nativeIssueId,
     runGeneration: assembled.runGeneration,
     contextMode: assembled.mode,
@@ -208,10 +234,17 @@ export function buildPrivateExpertRunContextSnapshot(input: {
     workspaceId: assembled.executionContext.workspaceId,
     toolCacheNamespace: assembled.executionContext.toolCacheNamespace,
     prompt: assembled.composedPrompt,
+    // The native runner prompt is built from `paperclipTaskMarkdown*`, not `prompt`.
+    // Mirror the assembled brief here so the expert's system/user task text reaches
+    // `runtime-selection.ts` instead of falling back to the private issue title.
+    paperclipTaskMarkdown: assembled.composedPrompt,
     ...(assembled.resumeSessionParams ? { resumeSessionParams: assembled.resumeSessionParams } : {}),
     stagedReadOnlyRefFiles: assembled.stagedReadOnlyRefFiles,
     demotedToIndexRefs: assembled.demotedToIndexRefs,
     estimatedInputTokens: assembled.estimatedInputTokens,
+    ...(isEmployeeExpertIsolationBinding(isolationBinding)
+      ? { employeeExpertIsolationBinding: isolationBinding }
+      : {}),
   };
 }
 
@@ -272,28 +305,63 @@ export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridg
       budget: deps.budget,
     });
 
-    const contextSnapshot = buildPrivateExpertRunContextSnapshot({ task, assembled });
+    const contextSnapshot = buildPrivateExpertRunContextSnapshot({ task, assembled, isolationBinding: request.isolationBinding });
+    const plannedRunId = deps.acquireGatewayLease ? randomUUID() : undefined;
+    let gatewayLeaseIssued = false;
+    if (plannedRunId) {
+      const lease = await deps.acquireGatewayLease!({
+        task,
+        runId: plannedRunId,
+        runGeneration: intent.runGeneration,
+      });
+      if (lease) {
+        // One-time token is delivered to the sandbox Secret/tmpfs by the
+        // environment runtime; never a user model credential.
+        contextSnapshot.expertGatewayProxySessionToken = lease.sessionToken;
+        contextSnapshot.expertGatewayLeaseExpiresAt = lease.leaseExpiresAt;
+        contextSnapshot.expertGatewayRunGeneration = intent.runGeneration;
+        gatewayLeaseIssued = true;
+      }
+    }
+    try {
+      await deps.ensurePrivateNativeIssue({ task, nativeIssueId: assembled.nativeIssueId });
 
-    return deps.launchPrivateHeartbeatRun({
-      companyId: task.orgId,
-      agentId: task.expertId,
-      scopeKind: "company",
-      issueId: null,
-      nativeIssueId: assembled.nativeIssueId,
-      responsibleUserId: task.responsibleUserId,
-      contextSnapshot,
-    });
+      return await deps.launchPrivateHeartbeatRun({
+        companyId: task.orgId,
+        agentId: task.expertId,
+        scopeKind: "issue",
+        issueId: assembled.nativeIssueId,
+        nativeIssueId: assembled.nativeIssueId,
+        responsibleUserId: task.responsibleUserId,
+        contextSnapshot,
+        ...(plannedRunId ? { runId: plannedRunId } : {}),
+      });
+    } catch (error) {
+      // No run row will reference this lease; retire it now instead of waiting for TTL.
+      if (plannedRunId && gatewayLeaseIssued && deps.revokeGatewayRun) {
+        await Promise.resolve(deps.revokeGatewayRun(plannedRunId, "cancelled")).catch(() => undefined);
+      }
+      throw error;
+    }
   }
 
   async function onCancelRun(request: CancelRunRequest): Promise<void> {
     const runId = request.task.runId;
     if (!runId) return;
-    await Promise.resolve(deps.cancelHeartbeatRun(runId, "Employee expert task cancelled")).catch(
-      () => undefined,
-    );
-    if (deps.revokeGatewayRun) {
-      await Promise.resolve(deps.revokeGatewayRun(runId, "cancelled")).catch(() => undefined);
+    const failures: unknown[] = [];
+    try {
+      await Promise.resolve(deps.cancelHeartbeatRun(runId, "Employee expert task cancelled"));
+    } catch (error) {
+      failures.push(error);
     }
+    if (deps.revokeGatewayRun) {
+      try {
+        await Promise.resolve(deps.revokeGatewayRun(runId, "cancelled"));
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    if (failures.length > 0) throw failures[0];
   }
 
   async function handleRunTerminalOutcome(
@@ -301,6 +369,10 @@ export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridg
   ): Promise<EmployeeExpertTaskRecord> {
     const sources = filterAuthorizedSources(input.sources);
     const artifacts = filterAuthorizedArtifacts(input.artifacts);
+
+    if (deps.revokeGatewayRun) {
+      await deps.revokeGatewayRun(input.runId, input.outcome === "cancelled" ? "cancelled" : "expired");
+    }
 
     const updated = await deps.store.publishTaskResult({
       taskId: input.taskId,
@@ -324,10 +396,103 @@ export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridg
     return updated;
   }
 
+  async function reconcileTerminalRuns(): Promise<void> {
+    if (!deps.db) return;
+    const terminalRuns = await deps.db
+      .select({
+        taskId: employeeExpertTasks.taskId,
+        companyId: heartbeatRuns.companyId,
+        issueId: heartbeatRuns.issueId,
+        runId: heartbeatRuns.id,
+        runGeneration: employeeExpertTasks.runGeneration,
+        runStatus: heartbeatRuns.status,
+        resultJson: heartbeatRuns.resultJson,
+        error: heartbeatRuns.error,
+      })
+      .from(employeeExpertTasks)
+      .innerJoin(heartbeatRuns, and(
+        eq(heartbeatRuns.id, sql`case when ${employeeExpertTasks.runId} ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' then ${employeeExpertTasks.runId}::uuid end`),
+        eq(employeeExpertTasks.orgId, sql`${heartbeatRuns.companyId}::text`),
+      ))
+      .where(and(
+        inArray(employeeExpertTasks.status, ["queued", "running"]),
+        inArray(heartbeatRuns.status, ["succeeded", "failed", "timed_out", "cancelled", "interrupted"]),
+      ));
+
+    for (const row of terminalRuns) {
+      try {
+        const task = await deps.store.findTaskById(row.taskId);
+        if (!task || task.runId !== row.runId || task.runGeneration !== row.runGeneration || task.cancelRequested) continue;
+        const intent = (await deps.store.listDispatchIntents(task.taskId)).find((candidate) =>
+          candidate.runGeneration === row.runGeneration
+          && candidate.status === "dispatched"
+          && candidate.kind !== "cancel",
+        );
+        if (!intent || intent.kind === "cancel") continue;
+
+        const resultJson = row.resultJson && typeof row.resultJson === "object" && !Array.isArray(row.resultJson)
+          ? row.resultJson as Record<string, unknown>
+          : {};
+        const nativeResult = resultJson.nativeResult;
+        const baseResult = nativeResult && typeof nativeResult === "object" && !Array.isArray(nativeResult)
+          ? nativeResult
+          : { summary: buildHeartbeatRunIssueComment(resultJson) };
+        const pendingQuestions = row.runStatus === "succeeded" && row.issueId
+          ? await deps.db.select({
+              id: issueThreadInteractions.id,
+              title: issueThreadInteractions.title,
+              summary: issueThreadInteractions.summary,
+              payload: issueThreadInteractions.payload,
+            }).from(issueThreadInteractions).where(and(
+              eq(issueThreadInteractions.companyId, row.companyId),
+              eq(issueThreadInteractions.issueId, row.issueId),
+              eq(issueThreadInteractions.sourceRunId, row.runId),
+              eq(issueThreadInteractions.kind, "ask_user_questions"),
+              eq(issueThreadInteractions.status, "pending"),
+            ))
+          : [];
+        const result = pendingQuestions.length > 0
+          ? {
+              ...(baseResult as Record<string, unknown>),
+              waitingForUser: pendingQuestions.map((question) => {
+                const payload = question.payload as {
+                  title?: string | null;
+                  questions?: unknown[];
+                  questionSet?: { title?: string; questions?: unknown[] };
+                };
+                return {
+                  interactionId: question.id,
+                  title: question.title ?? payload.title ?? payload.questionSet?.title ?? null,
+                  summary: question.summary,
+                  questions: payload.questionSet?.questions ?? payload.questions ?? [],
+                };
+              }),
+            }
+          : baseResult;
+        const outcome = row.runStatus === "succeeded"
+          ? pendingQuestions.length > 0 ? "waiting_user" : "completed"
+          : row.runStatus === "cancelled" ? "cancelled" : "failed";
+
+        await handleRunTerminalOutcome({
+          taskId: task.taskId,
+          runId: row.runId,
+          runGeneration: row.runGeneration,
+          intentKind: intent.kind,
+          outcome,
+          result,
+          errorMessage: outcome === "failed" ? row.error ?? row.runStatus : undefined,
+        });
+      } catch (error) {
+        logger.warn({ taskId: row.taskId, runId: row.runId, errorType: error instanceof Error ? error.name : typeof error }, "Employee expert terminal run reconciliation failed; will retry");
+      }
+    }
+  }
+
   return {
     dispatchRun,
     onCancelRun,
     handleRunTerminalOutcome,
+    reconcileTerminalRuns,
     projectEnvelope: projectEmployeeExpertResultEnvelope,
   };
 }
@@ -345,9 +510,14 @@ export function createPgEmployeeExpertRunnerBridge(deps: {
     resumeQueuedRunsForAgent: (companyId: string, agentId: string) => Promise<unknown>;
   };
   expertGatewayAuthz?: Pick<ExpertGatewayAuthorizationService, "revokeRun">;
+  /** Issues the per-run zero-trust gateway lease (token never reaches sandbox env). */
+  acquireGatewayLease?: (
+    input: AcquireExpertGatewayLeaseInput,
+  ) => Promise<ExpertGatewayLeaseGrant | null> | ExpertGatewayLeaseGrant | null;
   budget?: Partial<ContextBudgetPolicy>;
 }): EmployeeExpertRunnerBridge {
   return createEmployeeExpertRunnerBridge({
+    db: deps.db,
     store: deps.store,
     budget: deps.budget,
     async loadExpertProfile({ orgId, expertId, delegationScope }) {
@@ -391,14 +561,66 @@ export function createPgEmployeeExpertRunnerBridge(deps: {
         .limit(1);
       return session?.sessionParamsJson ?? null;
     },
+    async ensurePrivateNativeIssue({ task, nativeIssueId }) {
+      const [existing] = await deps.db.select({
+        id: issues.id,
+        companyId: issues.companyId,
+        assigneeAgentId: issues.assigneeAgentId,
+        visibility: issues.visibility,
+        privacyRootIssueId: issues.privacyRootIssueId,
+        originKind: issues.originKind,
+        originId: issues.originId,
+      }).from(issues).where(eq(issues.id, nativeIssueId)).limit(1);
+      const matchesTask = (row: typeof existing) => Boolean(row
+        && row.companyId === task.orgId
+        && row.assigneeAgentId === task.expertId
+        && row.visibility === "private"
+        && row.privacyRootIssueId === nativeIssueId
+        && row.originKind === "employee_expert_task"
+        && row.originId === task.taskId);
+      if (existing) {
+        if (!matchesTask(existing)) throw new EmployeeExpertsError(
+          "EXPERT_TASK_STATE_CONFLICT", "Native execution issue is bound to a different private task.",
+        );
+        return;
+      }
+      try {
+        await issueService(deps.db).create(task.orgId, {
+          id: nativeIssueId,
+          title: `Private expert task ${task.taskId}`,
+          description: task.taskText,
+          status: "todo",
+          assigneeAgentId: task.expertId,
+          visibility: "private",
+          responsibleUserId: task.responsibleUserId,
+          trustExplicitResponsibleUserId: true,
+          originKind: "employee_expert_task",
+          originId: task.taskId,
+          idempotencyKey: `employee-expert:${task.taskId}`,
+        });
+      } catch (error) {
+        const [raced] = await deps.db.select({
+          id: issues.id,
+          companyId: issues.companyId,
+          assigneeAgentId: issues.assigneeAgentId,
+          visibility: issues.visibility,
+          privacyRootIssueId: issues.privacyRootIssueId,
+          originKind: issues.originKind,
+          originId: issues.originId,
+        }).from(issues).where(eq(issues.id, nativeIssueId)).limit(1);
+        if (matchesTask(raced)) return;
+        throw error;
+      }
+    },
     async launchPrivateHeartbeatRun(input) {
       const [run] = await deps.db
         .insert(heartbeatRuns)
         .values({
+          ...(input.runId ? { id: input.runId } : {}),
           companyId: input.companyId,
           agentId: input.agentId,
           scopeKind: input.scopeKind,
-          issueId: null,
+          issueId: input.issueId,
           nativeIssueId: input.nativeIssueId,
           invocationSource: "on_demand",
           triggerDetail: "system",
@@ -417,8 +639,9 @@ export function createPgEmployeeExpertRunnerBridge(deps: {
     async cancelHeartbeatRun(runId, reason) {
       await deps.heartbeat.cancelRun(runId, reason);
     },
+    acquireGatewayLease: deps.acquireGatewayLease,
     revokeGatewayRun: deps.expertGatewayAuthz
-      ? (runId, reason) => deps.expertGatewayAuthz!.revokeRun(runId, reason)
+      ? (runId, reason) => deps.expertGatewayAuthz!.revokeRun(runId, reason, { notifyMissingLease: true })
       : undefined,
   });
 }

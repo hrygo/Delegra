@@ -8471,6 +8471,10 @@ export function shouldRestoreNativeHarnessBackupIntoSandbox(input: {
   migratedSessionContinuation?: boolean;
   retiredSourceContinuation?: boolean;
 }): boolean {
+  // A Kubernetes WarmPool hit is still a fresh, per-run sandbox lease. The
+  // pool accelerates acquisition; it does not make the claimed pod reusable.
+  // Restore based on lease lifecycle and verified backup availability, never
+  // on poolHit metadata.
   return (
     input.acquisitionOutcome === "created" &&
     (input.reusableLeaseConfigured === false || input.migratedSessionContinuation === true

@@ -6,7 +6,10 @@ import {
 } from "./employee-experts-store.js";
 import {
   buildIsolatedEmployeeTaskExecutionContext,
+  employeeExpertIsolationBindingsEqual,
+  isEmployeeExpertIsolationBinding,
   resolveReadOnlyReuseRefs,
+  type EmployeeExpertIsolationBinding,
   type ReadOnlyReuseRefSnapshot,
   type ReuseRefAuthorizer,
 } from "./employee-expert-isolation.js";
@@ -195,7 +198,13 @@ export interface EmployeeExpertsServiceOptions {
     expertIds: string[];
   }) => Promise<{ scopeVerified: boolean; results: EmployeeScopeCheckItem[] }>;
   /** Returns true when cross-task context isolation is verified by the target runner. */
-  isIsolationVerified?: () => boolean;
+  isIsolationVerified?: (target: { orgId: string; expertId: string }) => boolean | Promise<boolean>;
+  /** Resolves the immutable environment and Provider contract used by this expert task. */
+  resolveIsolationBinding?: (target: {
+    orgId: string;
+    expertId: string;
+    environmentId?: string;
+  }) => Promise<EmployeeExpertIsolationBinding | null>;
   /** Validates employee read permissions for explicit reuseRefs and returns read-only snapshots. */
   authorizeReuseRef?: ReuseRefAuthorizer;
   /** Optional durable persistence store (PostgreSQL in production; in-memory by default). */
@@ -208,6 +217,12 @@ export interface EmployeeExpertsServiceOptions {
   auditSubjects?: ReadonlySet<string>;
   /** Optional HMAC secret for signing opaque pagination cursors. */
   cursorSecret?: string;
+  /**
+   * Sliding-window cap on brand-new task creations per employee principal
+   * (org + issuer + subject). Omit or use `max <= 0` to disable. Idempotent
+   * replays never consume the budget.
+   */
+  taskRateLimit?: { windowMs: number; max: number };
   /** Clock override for deterministic testing. */
   now?: () => number;
 }
@@ -266,6 +281,39 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
 
   // In-memory mirror kept in sync for synchronous unit-test helpers.
   const tasksById = new Map<string, EmployeeExpertTaskRecord>();
+
+  const taskRateLimit =
+    options.taskRateLimit && options.taskRateLimit.max > 0 && options.taskRateLimit.windowMs > 0
+      ? options.taskRateLimit
+      : null;
+  const taskCreationHits = new Map<string, number[]>();
+
+  function taskRateLimitKey(cred: EmployeeCredentialContext): string {
+    return `${cred.orgId}:${cred.issuer}:${cred.subject}`;
+  }
+
+  function assertTaskCreationRate(cred: EmployeeCredentialContext): void {
+    if (!taskRateLimit) return;
+    const key = taskRateLimitKey(cred);
+    const windowStart = now() - taskRateLimit.windowMs;
+    const hits = (taskCreationHits.get(key) ?? []).filter((hit) => hit > windowStart);
+    if (hits.length > 0) taskCreationHits.set(key, hits);
+    else taskCreationHits.delete(key);
+    if (hits.length >= taskRateLimit.max) {
+      throw new EmployeeExpertsError(
+        "EXPERT_RATE_LIMITED",
+        `Employee task creation rate limit (${taskRateLimit.max} per ${Math.round(taskRateLimit.windowMs / 1000)}s) exceeded.`,
+      );
+    }
+  }
+
+  function recordTaskCreationHit(cred: EmployeeCredentialContext): void {
+    if (!taskRateLimit) return;
+    const key = taskRateLimitKey(cred);
+    const hits = taskCreationHits.get(key) ?? [];
+    hits.push(now());
+    taskCreationHits.set(key, hits);
+  }
 
   function signCursor(payload: Record<string, unknown>): string {
     const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
@@ -533,13 +581,6 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
     if (!isNonEmptyString(input.delegationScope)) {
       throw new EmployeeExpertsError("EXPERT_SCOPE_UNVERIFIED", "delegationScope evidence is required.");
     }
-    if (options.isIsolationVerified && !options.isIsolationVerified()) {
-      throw new EmployeeExpertsError(
-        "EXPERT_ISOLATION_UNVERIFIED",
-        "Target runner cannot verify cross-session context isolation.",
-      );
-    }
-
     const cleanExpertId = input.expertId.trim();
     const cleanScope = input.delegationScope.trim();
     const cleanRequestId = input.requestId.trim();
@@ -618,6 +659,8 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
       };
     }
 
+    assertTaskCreationRate(cred);
+
     if (!expertVisible) {
       throw new EmployeeExpertsError("EXPERT_NOT_FOUND", "Expert does not exist or is not visible.");
     }
@@ -626,6 +669,19 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
     }
     if (expertAccepting !== "accepting") {
       throw new EmployeeExpertsError("EXPERT_NOT_ACCEPTING", "Expert is currently not accepting tasks.");
+    }
+
+    const isolationTarget = { orgId: input.orgId, expertId: cleanExpertId };
+    const isolationBinding = options.resolveIsolationBinding
+      ? await options.resolveIsolationBinding(isolationTarget)
+      : null;
+    if ((options.resolveIsolationBinding && !isEmployeeExpertIsolationBinding(isolationBinding))
+      || (!options.resolveIsolationBinding && options.isIsolationVerified
+        && !await options.isIsolationVerified(isolationTarget))) {
+      throw new EmployeeExpertsError(
+        "EXPERT_ISOLATION_UNVERIFIED",
+        "Target runner cannot verify cross-session context isolation.",
+      );
     }
 
     const cleanReuseRefs = Array.isArray(input.reuseRefs) ? input.reuseRefs.filter(isNonEmptyString) : [];
@@ -692,6 +748,7 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
           reuseRefs: task.reuseRefs,
           reuseRefSnapshots,
           executionContext,
+          ...(isolationBinding ? { isolationBinding } : {}),
           requestId: task.requestId,
         },
         status: "pending",
@@ -723,6 +780,7 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
     }
 
     tasksById.set(atomicResult.task.taskId, atomicResult.task);
+    recordTaskCreationHit(cred);
 
     if (options.onTaskAccepted) {
       try {
@@ -922,6 +980,30 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
       throw new EmployeeExpertsError("EXPERT_TASK_STATE_CONFLICT", "Cannot submit a followup to a terminal task.");
     }
 
+    let isolationBinding: EmployeeExpertIsolationBinding | null = null;
+    if (options.resolveIsolationBinding) {
+      const intents = await store.listDispatchIntents(task.taskId);
+      const initialBinding = intents.find((intent) => intent.kind === "initial")?.payload?.isolationBinding;
+      if (!isEmployeeExpertIsolationBinding(initialBinding)) {
+        throw new EmployeeExpertsError(
+          "EXPERT_ISOLATION_UNVERIFIED",
+          "The accepted task has no durable isolation binding.",
+        );
+      }
+      const currentBinding = await options.resolveIsolationBinding({
+        orgId: task.orgId,
+        expertId: task.expertId,
+        environmentId: initialBinding.environmentId,
+      });
+      if (!employeeExpertIsolationBindingsEqual(initialBinding, currentBinding)) {
+        throw new EmployeeExpertsError(
+          "EXPERT_ISOLATION_UNVERIFIED",
+          "The task isolation environment or Provider contract has changed.",
+        );
+      }
+      isolationBinding = initialBinding;
+    }
+
     const cleanFollowupRefs = Array.isArray(input.reuseRefs) ? input.reuseRefs.filter(isNonEmptyString) : [];
     let followupReuseRefSnapshots: ReadOnlyReuseRefSnapshot[] = [];
     if (cleanFollowupRefs.length > 0 && options.authorizeReuseRef) {
@@ -942,6 +1024,7 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
       taskText: input.taskText,
       reuseRefs: cleanFollowupRefs,
       reuseRefSnapshots: followupReuseRefSnapshots,
+      ...(isolationBinding ? { isolationBinding } : {}),
     });
     tasksById.set(atomic.task.taskId, atomic.task);
 

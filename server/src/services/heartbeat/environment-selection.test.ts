@@ -14,6 +14,7 @@ import { buildNativeExecutionInput } from "../native-runtime/native-execution-in
 import { nativeRuntimeContextFixture } from "../native-runtime/runtime-context.test-fixture.js";
 import { selectHeartbeatEnvironment, type HeartbeatEnvironmentSelectionInput } from "./environment-selection.js";
 import { materializeIsolatedTaskDirectory } from "../isolated-task-directory.js";
+import { createEmployeeExpertIsolationBinding } from "../employee-expert-isolation.js";
 
 const restoration = vi.hoisted(() => ({ removed: false }));
 vi.mock("../git-workspace-restoration.js", async importOriginal => {
@@ -91,6 +92,69 @@ describe.skipIf(!support.supported)("heartbeat environment selection boundary", 
     expect((await selectHeartbeatEnvironment(db, f.input)).environmentResolution).toEqual({ environmentId: local.id, source: "agent" });
     f.input.task.executionProjectId = other.id;
     expect((await selectHeartbeatEnvironment(db, f.input)).environmentResolution).toEqual({ environmentId: local.id, source: "agent" });
+  });
+
+  it("keeps a private expert run pinned to its accepted environment after Agent defaults change", async () => {
+    const f = await fixture();
+    const taskId = "task_pinned_selection";
+    const environmentConfig = {
+      provider: "kubernetes",
+      backend: "sandbox-cr",
+      runnerLifecycleMode: "per_turn",
+      reuseLease: false,
+      sandboxApiVersion: "agents.x-k8s.io/v1alpha1",
+      warmPool: { enabled: false },
+      expertZeroTrust: { enabled: true },
+    };
+    const [boundEnvironment] = await db.insert(environments).values({
+      name: `Pinned expert environment ${randomUUID()}`,
+      driver: "sandbox",
+      status: "active",
+      config: environmentConfig,
+    }).returning();
+    const [newDefault] = await db.insert(environments).values({
+      name: `Changed default ${randomUUID()}`,
+      driver: "ssh",
+      status: "active",
+      config: { host: "changed.example.test" },
+    }).returning();
+    const binding = createEmployeeExpertIsolationBinding({
+      environmentId: boundEnvironment.id,
+      environmentConfig,
+      provider: {
+        pluginId: "plugin-k8s-selection",
+        pluginKey: "paperclip.kubernetes-sandbox-provider",
+        pluginVersion: "1.0.0",
+        manifestDigest: "c".repeat(64),
+        driverKey: "kubernetes",
+        perTaskIsolation: true,
+        reusableLeases: false,
+        supportedMethods: ["environmentAcquireLease", "environmentReleaseLease", "environmentDestroyLease"],
+      },
+    });
+    f.input.agent.defaultEnvironmentId = newDefault.id;
+    f.input.task.issueRef!.originKind = "employee_expert_task";
+    f.input.task.issueRef!.originId = taskId;
+    f.input.run.contextSnapshot = {
+      employeeExpertTaskId: taskId,
+      employeeExpertIsolationBinding: binding,
+    };
+    f.input.verifyEmployeeExpertIsolationBinding = async ({ binding: actual }) => actual.environmentId === boundEnvironment.id;
+
+    const selected = await selectHeartbeatEnvironment(db, f.input);
+    expect(selected.environmentResolution).toEqual({ environmentId: boundEnvironment.id, source: "run" });
+    expect(selected.selectedEnvironmentId).toBe(boundEnvironment.id);
+
+    f.input.run.contextSnapshot = { employeeExpertIsolationBinding: binding };
+    await expect(selectHeartbeatEnvironment(db, f.input)).rejects.toMatchObject({
+      resultJson: { configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" } },
+    });
+
+    f.input.run.contextSnapshot = { employeeExpertTaskId: taskId, employeeExpertIsolationBinding: binding };
+    f.input.verifyEmployeeExpertIsolationBinding = async () => false;
+    await expect(selectHeartbeatEnvironment(db, f.input)).rejects.toMatchObject({
+      resultJson: { configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" } },
+    });
   });
 
   it("restores the admitted environment after a default change and rejects a foreign lease", async () => {
