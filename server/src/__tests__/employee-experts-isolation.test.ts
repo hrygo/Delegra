@@ -2,8 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   assertRunGenerationFence,
   buildIsolatedEmployeeTaskExecutionContext,
+  createEmployeeExpertIsolationBinding,
   createRuntimeIsolationProbe,
+  employeeExpertIsolationBindingsEqual,
+  isVerifiedKubernetesEmployeeExpertEnvironment,
+  isVerifiedKubernetesPerTaskIsolationProvider,
+  resolveEmployeeExpertIsolationEnvironmentId,
   type IsolatedEmployeeTaskExecutionContext,
+  type EmployeeExpertIsolationBinding,
   type ReadOnlyReuseRefSnapshot,
 } from "../services/employee-expert-isolation.js";
 import {
@@ -25,6 +31,7 @@ const CRED: EmployeeCredentialContext = {
 describe("Delegra #96: per-task runner isolation, runGeneration fencing, read-only reuseRefs, and 503 fail-closed probe (CORP-DSH-EXPERT-001 §6.2)", () => {
   function buildService(opts?: {
     isolationVerified?: boolean;
+    resolveIsolationBinding?: (target: { orgId: string; expertId: string; environmentId?: string }) => Promise<EmployeeExpertIsolationBinding | null>;
     allowedRefs?: Record<string, { sourceAttribution: string; contentSnapshot: string }>;
   }) {
     const store = createInMemoryEmployeeExpertsStore();
@@ -52,6 +59,7 @@ describe("Delegra #96: per-task runner isolation, runGeneration fencing, read-on
         ],
       }),
       isIsolationVerified: () => opts?.isolationVerified ?? true,
+      ...(opts?.resolveIsolationBinding ? { resolveIsolationBinding: opts.resolveIsolationBinding } : {}),
       authorizeReuseRef: async (refId) => {
         const entry = allowedRefs[refId];
         return entry ? { allowed: true, ...entry } : { allowed: false };
@@ -60,6 +68,119 @@ describe("Delegra #96: per-task runner isolation, runGeneration fencing, read-on
     });
     return { svc, store };
   }
+
+  it("pins an immutable environment and Provider contract across acceptance and followups", async () => {
+    const binding = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-1",
+      environmentConfig: {
+        provider: "kubernetes",
+        backend: "sandbox-cr",
+        runnerLifecycleMode: "per_turn",
+        reuseLease: false,
+        sandboxApiVersion: "agents.x-k8s.io/v1alpha1",
+        warmPool: { enabled: false },
+        expertZeroTrust: { enabled: true },
+      },
+      provider: {
+        pluginId: "plugin-k8s-1",
+        pluginKey: "paperclip.kubernetes-sandbox-provider",
+        pluginVersion: "1.0.0",
+        manifestDigest: "a".repeat(64),
+        driverKey: "kubernetes",
+        perTaskIsolation: true,
+        reusableLeases: false,
+        supportedMethods: ["environmentDestroyLease", "environmentAcquireLease", "environmentReleaseLease"],
+      },
+    });
+    const { svc, store } = buildService({ resolveIsolationBinding: async () => binding });
+    const accepted = await svc.createTask({
+      bearerToken: "tok",
+      orgId: "org_01",
+      expertId: "exp_fin_01",
+      delegationScope: "project:proj_A",
+      requestId: "req_pinned",
+      taskText: "Start private expert task",
+      payloadDigest: "sha256:pinned",
+    });
+    const [initial] = await store.listDispatchIntents(accepted.body.taskId);
+    expect(initial?.payload.isolationBinding).toEqual(binding);
+
+    await svc.createFollowup({
+      bearerToken: "tok",
+      orgId: "org_01",
+      taskId: accepted.body.taskId,
+      requestId: "req_followup_pinned",
+      taskText: "Continue in the same isolated environment",
+      payloadDigest: "sha256:followup-pinned",
+    });
+    const intents = await store.listDispatchIntents(accepted.body.taskId);
+    expect(intents.find((intent) => intent.kind === "followup")?.payload.isolationBinding).toEqual(binding);
+
+    const driftedBinding = { ...binding, environmentConfigDigest: "0".repeat(64) };
+    let currentBinding = driftedBinding;
+    const drifted = buildService({ resolveIsolationBinding: async () => currentBinding });
+    const driftedTask = await drifted.svc.createTask({
+      bearerToken: "tok",
+      orgId: "org_01",
+      expertId: "exp_fin_01",
+      delegationScope: "project:proj_A",
+      requestId: "req_drifted",
+      taskText: "Start another private task",
+      payloadDigest: "sha256:drifted",
+    });
+    currentBinding = binding;
+    const replay = await drifted.svc.createTask({
+      bearerToken: "tok",
+      orgId: "org_01",
+      expertId: "exp_fin_01",
+      delegationScope: "project:proj_A",
+      requestId: "req_drifted",
+      taskText: "Start another private task",
+      payloadDigest: "sha256:drifted",
+    });
+    expect(replay.body.idempotentReplay).toBe(true);
+    await expect(drifted.svc.createFollowup({
+      bearerToken: "tok",
+      orgId: "org_01",
+      taskId: driftedTask.body.taskId,
+      requestId: "req_followup_drift",
+      taskText: "Must not change environment",
+      payloadDigest: "sha256:followup-drift",
+    })).rejects.toMatchObject({ code: "EXPERT_ISOLATION_UNVERIFIED", status: 503 });
+    expect((await drifted.store.listDispatchIntents(driftedTask.body.taskId)).filter((intent) => intent.kind === "followup")).toHaveLength(0);
+  });
+
+  it("canonicalizes and validates persisted isolation binding contracts", () => {
+    const provider = {
+      pluginId: "plugin-k8s-1",
+      pluginKey: "paperclip.kubernetes-sandbox-provider",
+      pluginVersion: "1.0.0",
+      manifestDigest: "a".repeat(64),
+      driverKey: "kubernetes",
+      perTaskIsolation: true as const,
+      reusableLeases: false as const,
+      supportedMethods: ["environmentAcquireLease", "environmentReleaseLease", "environmentDestroyLease"],
+    };
+    const left = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-1",
+      environmentConfig: { warmPool: { enabled: false }, reuseLease: false },
+      provider,
+    });
+    const right = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-1",
+      environmentConfig: { reuseLease: false, warmPool: { enabled: false } },
+      provider: { ...provider, supportedMethods: [...provider.supportedMethods].reverse() },
+    });
+    expect(employeeExpertIsolationBindingsEqual(left, right)).toBe(true);
+    expect(employeeExpertIsolationBindingsEqual(left, {
+      ...right,
+      provider: { ...right.provider, supportedMethods: ["environmentAcquireLease"] },
+    })).toBe(false);
+    expect(employeeExpertIsolationBindingsEqual(left, {
+      ...right,
+      provider: { ...right.provider, pluginVersion: "2.0.0" },
+    })).toBe(false);
+  });
 
   it("isolates two concurrent DSH sessions from the same employee calling the same expert with zero shared thread, workspace, tool cache, or sandbox claim", async () => {
     const { svc, store } = buildService();
@@ -214,9 +335,70 @@ describe("Delegra #96: per-task runner isolation, runGeneration fencing, read-on
     expect(await store.listAllTasks()).toHaveLength(0);
     expect(await store.listDispatchIntents()).toHaveLength(0);
 
-    // Runtime probe defaults to fail-closed when env and K8s probe are unset
-    expect(createRuntimeIsolationProbe({ env: {} })()).toBe(false);
-    expect(createRuntimeIsolationProbe({ env: { DELEGRA_EXPERT_ISOLATION_VERIFIED: "true" } })()).toBe(true);
-    expect(createRuntimeIsolationProbe({ env: { DELEGRA_EXPERT_ISOLATION_VERIFIED: "false" } })()).toBe(false);
+    expect(await createRuntimeIsolationProbe({ env: {} })({ orgId: "org_01", expertId: "exp_fin_01" })).toBe(false);
+    expect(await createRuntimeIsolationProbe({ env: { DELEGRA_EXPERT_ISOLATION_VERIFIED: "true" } })({ orgId: "org_01", expertId: "exp_fin_01" })).toBe(false);
+    expect(await createRuntimeIsolationProbe({
+      env: { DELEGRA_EXPERT_ISOLATION_VERIFIED: "true" },
+      isKubernetesSandboxIsolationActive: async () => true,
+    })({ orgId: "org_01", expertId: "exp_fin_01" })).toBe(true);
+    expect(await createRuntimeIsolationProbe({
+      env: { DELEGRA_EXPERT_ISOLATION_VERIFIED: "true" },
+      isKubernetesSandboxIsolationActive: () => false,
+    })({ orgId: "org_01", expertId: "exp_fin_01" })).toBe(false);
+    expect(await createRuntimeIsolationProbe({ env: { DELEGRA_EXPERT_ISOLATION_VERIFIED: "false" } })({ orgId: "org_01", expertId: "exp_fin_01" })).toBe(false);
+  });
+
+  it("verifies per-task isolation from the selected environment and live Kubernetes provider contract", () => {
+    const environment = {
+      provider: "kubernetes",
+      backend: "sandbox-cr",
+      runnerLifecycleMode: "per_turn",
+      reuseLease: false,
+      sandboxApiVersion: "agents.x-k8s.io/v1alpha1",
+      warmPool: { enabled: false },
+      expertZeroTrust: { enabled: true },
+    };
+    expect(isVerifiedKubernetesEmployeeExpertEnvironment(environment)).toBe(true);
+    expect(isVerifiedKubernetesEmployeeExpertEnvironment({ ...environment, runnerLifecycleMode: "warm" })).toBe(false);
+    expect(isVerifiedKubernetesEmployeeExpertEnvironment({ ...environment, reuseLease: true })).toBe(false);
+    expect(isVerifiedKubernetesEmployeeExpertEnvironment({ ...environment, warmPool: { enabled: true } })).toBe(false);
+    expect(isVerifiedKubernetesEmployeeExpertEnvironment({ ...environment, expertZeroTrust: { enabled: false } })).toBe(false);
+
+    const provider = {
+      pluginKey: "paperclip.kubernetes-sandbox-provider",
+      perTaskIsolation: true,
+      reusableLeases: false,
+      supportedMethods: ["environmentAcquireLease", "environmentReleaseLease", "environmentDestroyLease"],
+    };
+    expect(isVerifiedKubernetesPerTaskIsolationProvider(provider)).toBe(true);
+    expect(isVerifiedKubernetesPerTaskIsolationProvider({ ...provider, reusableLeases: true })).toBe(false);
+    expect(isVerifiedKubernetesPerTaskIsolationProvider({ ...provider, supportedMethods: ["environmentAcquireLease"] })).toBe(false);
+  });
+
+  it("matches heartbeat environment overrides for forced Kubernetes and managed sandbox modes", () => {
+    const defaults = {
+      agentDefaultEnvironmentId: "agent-environment",
+      instanceDefaultEnvironmentId: "instance-environment",
+      localEnvironmentId: "local-environment",
+      managedSandboxOnly: false,
+      managedSandboxEnvironmentId: null,
+      kubernetesEnvironmentId: "forced-kubernetes-environment",
+    };
+    expect(resolveEmployeeExpertIsolationEnvironmentId({ ...defaults, executionMode: "kubernetes" }))
+      .toBe("forced-kubernetes-environment");
+    expect(resolveEmployeeExpertIsolationEnvironmentId({ ...defaults, executionMode: "any" }))
+      .toBe("agent-environment");
+    expect(resolveEmployeeExpertIsolationEnvironmentId({
+      ...defaults,
+      agentDefaultEnvironmentId: "local-environment",
+      managedSandboxOnly: true,
+      managedSandboxEnvironmentId: "managed-sandbox-environment",
+      executionMode: "any",
+    })).toBe("managed-sandbox-environment");
+    expect(resolveEmployeeExpertIsolationEnvironmentId({
+      ...defaults,
+      executionMode: "kubernetes",
+      kubernetesEnvironmentId: null,
+    })).toBeNull();
   });
 });

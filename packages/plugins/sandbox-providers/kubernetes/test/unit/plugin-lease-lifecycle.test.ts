@@ -6,7 +6,13 @@ const h = vi.hoisted(() => ({ clients: {} as Record<string, unknown> }));
 
 vi.mock("../../src/kube-client.js", () => ({
   createKubeConfig: vi.fn(() => ({})),
-  makeKubeClients: vi.fn(() => h.clients),
+  makeKubeClients: vi.fn(() => ({
+    ...h.clients,
+    custom: { getNamespacedCustomObject: vi.fn().mockRejectedValue(Object.assign(new Error("not found"), { code: 404 })), ...(h.clients.custom as object) },
+    batch: { readNamespacedJob: vi.fn().mockRejectedValue(Object.assign(new Error("not found"), { code: 404 })), ...(h.clients.batch as object) },
+    core: { readNamespacedPod: vi.fn().mockRejectedValue(Object.assign(new Error("not found"), { code: 404 })),
+      listNamespacedPod: vi.fn().mockResolvedValue({ items: [] }), ...(h.clients.core as object) },
+  })),
 }));
 
 import plugin from "../../src/plugin.js";
@@ -213,7 +219,7 @@ describe("onEnvironmentDestroyLease", () => {
         providerLeaseId: "pc-abc",
         leaseMetadata: leaseMetadata(),
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ providerLeaseId: "pc-abc", state: "destroyed" });
   });
 
   it("is a no-op when providerLeaseId is null", async () => {

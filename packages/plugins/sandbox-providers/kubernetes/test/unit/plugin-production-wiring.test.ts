@@ -24,6 +24,7 @@ import plugin, {
   CapacityAdmissionDeferredError,
   getWarmPoolMetricsSnapshot,
 } from "../../src/plugin.js";
+import manifest from "../../src/manifest.js";
 import { clearTenantReconcileCache } from "../../src/tenant-orchestrator.js";
 import { KataIsolationRequiredError } from "../../src/capacity-admission.js";
 
@@ -84,6 +85,12 @@ beforeEach(() => {
 });
 
 describe("Kubernetes plugin production wiring", () => {
+  it("does not advertise reusable leases for one-way WarmPool claims", () => {
+    const driver = manifest.environmentDrivers?.find((entry) => entry.driverKey === "kubernetes");
+    expect(driver?.sandboxCapabilities?.reusableLeases).not.toBe(true);
+    expect(driver?.sandboxCapabilities?.perTaskIsolation).toBe(true);
+  });
+
   it("validates expertZeroTrust and warmPool configuration contracts", async () => {
     const missingProxy = await plugin.definition.onEnvironmentValidateConfig!({
       driverKey: "kubernetes",
@@ -168,6 +175,11 @@ describe("Kubernetes plugin production wiring", () => {
     );
     expect(getWarmPoolMetricsSnapshot().claimCount).toBe(beforeClaims + 1);
 
+    // Model the API's post-deletion observations rather than leaving Ready forever.
+    (h.clients.custom as { getNamespacedCustomObject: ReturnType<typeof vi.fn> }).getNamespacedCustomObject
+      .mockRejectedValue(Object.assign(new Error("not found"), { code: 404 }));
+    (h.clients.core as { readNamespacedPod: ReturnType<typeof vi.fn> }).readNamespacedPod
+      .mockRejectedValue(Object.assign(new Error("not found"), { code: 404 }));
     // Release must perform strictly one-way destruction of both SandboxClaim and Sandbox CR.
     await plugin.definition.onEnvironmentReleaseLease!({
       driverKey: "kubernetes",

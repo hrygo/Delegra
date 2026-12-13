@@ -48,6 +48,30 @@ The plugin supports two backend modes, selected via the `backend` config field:
 2. Update your environment config to set `backend: "sandbox-cr"` (or remove `backend` since `sandbox-cr` is the default)
 3. New leases will use the Sandbox CR backend. Existing leases created with `job` mode continue to use job semantics until they are released.
 
+## Termination receipts
+
+`releaseLease` and `destroyLease` return `{ providerLeaseId, state: "destroyed" }`
+only after the recorded Sandbox/Job, optional warm-pool Claim, and all associated
+Pods are absent. A successful DELETE or a terminal Pod phase is not sufficient.
+The check includes Pod owner references and paginated namespace listings, so an
+unlabelled warm-pool Pod or another Job attempt cannot be overlooked.
+
+Confirmation polls every 500 ms during an active teardown only, for at most
+20 seconds (including abortable Kubernetes reads), leaving headroom under the
+host's default 30-second RPC timeout. A read error, lack of permission, stuck
+finalizer, or deadline rejects cleanup instead of certifying termination. The
+server keeps the cleanup hold and retries through its pending-cleanup reaper;
+a normal Pod grace period longer than this budget may require a later retry.
+Grant the provider `get` on the workload and optional Claims, plus `get`/`list`
+on Pods in the lease namespace, in addition to its existing delete permissions.
+No permanent background poller or forced Pod deletion is added. Absence relies
+on standard graceful Kubernetes deletion; externally force-deleting a Pod on an
+unfenced node is not proof that its processes have stopped.
+
+Previously finalized leases with `cleanupStatus=success` and no termination
+receipt are not retroactively certified. Recover them only through a provider
+cleanup that verifies the original lease identity; do not fabricate receipts.
+
 ## Configuration
 
 Create a `sandbox` environment with `driver: kubernetes`. One of these auth fields is required:

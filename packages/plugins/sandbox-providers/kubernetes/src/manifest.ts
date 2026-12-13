@@ -23,6 +23,10 @@ const manifest: PaperclipPluginManifestV1 = {
       displayName: "Kubernetes",
       description:
         "Dispatches agent runs in per-tenant Kubernetes namespaces. Default backend (sandbox-cr, alpha) uses kubernetes-sigs/agent-sandbox for multi-command exec; fallback backend (job) uses stable batch/v1 Job for clusters without agent-sandbox installed.",
+      sandboxCapabilities: {
+        perTaskIsolation: true,
+        reusableLeases: false,
+      },
       configSchema: {
         type: "object",
         properties: {

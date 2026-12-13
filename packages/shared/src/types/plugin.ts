@@ -143,6 +143,8 @@ export interface PluginEnvironmentTemplateConfigBinding {
  * optional; an absent flag defers to the verified discovery baseline.
  */
 export interface SandboxProviderCapabilities {
+  /** Provider creates a fresh execution sandbox for each task and never reuses its workspace. */
+  perTaskIsolation?: boolean;
   /** Provider can retain and resume a provider lease across runs. */
   reusableLeases?: boolean;
   /** Provider can transfer files into the sandbox through a native inbound hook. */

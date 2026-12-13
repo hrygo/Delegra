@@ -15,6 +15,15 @@ import {
 } from "../../routes/expert-gateway-authz.js";
 
 describe("expert-gateway-authorization", () => {
+  it("publishes a run revocation after restart even when the local lease store is empty", async () => {
+    const publish = vi.fn();
+    const service = createExpertGatewayAuthorizationService({ revocationPublisher: { publish } });
+    expect(await service.revokeRun("run-restarted", "expired", { notifyMissingLease: true })).toBe(false);
+    expect(publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      type: "run_revoked", runId: "run-restarted", reason: "expired",
+    }));
+  });
+
   it("issues a one-time session token (storing only its hash) and authorizes valid requests", async () => {
     const store = createInMemoryExpertGatewayLeaseStore();
     const auditEvents: GatewayAuditEvent[] = [];
@@ -264,6 +273,14 @@ describe("expert-gateway-authorization", () => {
       });
       expect(unauth.status).toBe(401);
       expect(unauth.headers.get("cache-control")).toBe("no-store");
+
+      const invalid = await fetch(`${baseUrl}${GATEWAY_AUTHORIZE_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer internal-proxy-secret-token" },
+        body: JSON.stringify({ runGeneration: 0 }),
+      });
+      expect(invalid.status).toBe(400);
+      expect(await invalid.json()).toMatchObject({ decision: "deny", code: "INVALID_REQUEST", retryable: false });
 
       // Valid internal bearer + session token -> 200 allow
       const allowed = await fetch(`${baseUrl}${GATEWAY_AUTHORIZE_PATH}`, {

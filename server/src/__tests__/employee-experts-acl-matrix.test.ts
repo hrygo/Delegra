@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assertPrivateEmployeeExpertMutationAllowed,
+  canActorReceivePrivateEmployeeExpertEvent,
   canActorViewPrivateEmployeeExpertTask,
   filterPrivateEmployeeExpertRunsFromRecords,
   isPrivateEmployeeExpertEventVisibleToActor,
@@ -74,6 +75,49 @@ describe("Delegra #97: 4-role + auditor private task ACL negative matrix (CORP-D
     expect(isPrivateEmployeeExpertEventVisibleToActor(wsEvent, PRIVATE_TASK, roles.viewOnlyEmployee, AUDIT_SUBJECTS)).toBe(false);
     expect(isPrivateEmployeeExpertEventVisibleToActor(wsEvent, PRIVATE_TASK, roles.sameOrgColleague, AUDIT_SUBJECTS)).toBe(false);
     expect(isPrivateEmployeeExpertEventVisibleToActor(wsEvent, PRIVATE_TASK, roles.crossOrgUser, AUDIT_SUBJECTS)).toBe(false);
+  });
+
+  it("fails closed when private event visibility cannot be resolved from the database", async () => {
+    const event = {
+      companyId: ORG_A,
+      type: "heartbeat.run.status" as const,
+      payload: { runId: PRIVATE_TASK.runId!, status: "running" },
+    };
+
+    const actor = { type: "board" as const, ...roles.sameOrgColleague };
+    await expect(canActorReceivePrivateEmployeeExpertEvent({} as never, actor, event)).resolves.toBe(false);
+    const failingDb = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => {
+              throw new Error("database unavailable");
+            },
+          }),
+        }),
+      }),
+      execute: async () => undefined,
+    };
+
+    await expect(
+      canActorReceivePrivateEmployeeExpertEvent(failingDb as never, actor, event),
+    ).resolves.toBe(false);
+
+    const missingTaskDb = {
+      select: () => ({
+        from: () => ({
+          where: () => ({ limit: async () => [] }),
+        }),
+      }),
+      execute: async () => undefined,
+    };
+    await expect(
+      canActorReceivePrivateEmployeeExpertEvent(missingTaskDb as never, actor, {
+        companyId: ORG_A,
+        type: "heartbeat.run.status",
+        payload: { employeeExpertTaskId: PRIVATE_TASK.taskId },
+      }),
+    ).resolves.toBe(false);
   });
 
   it("enforces 404 EXPERT_TASK_NOT_FOUND on direct ID access across /api/v1/employee/* and blocks write/cancel for non-owners", async () => {

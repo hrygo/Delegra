@@ -85,6 +85,21 @@ export function validateCodexLaunchPolicy(value: unknown): CodexLaunchPolicy {
   return structuredClone(value) as CodexLaunchPolicy;
 }
 
+/** Accept the persisted driver variants that native Codex itself understands.
+ * Keep this aligned with CodexProviderConfig::logical_driver/validate in Rust.
+ * A versioned policy driver must carry a fully valid policy; unknown versions
+ * and missing/malformed policies never become continuation authority. */
+export function codexDurableDriverMatches(driver: unknown, launchPolicy: unknown): boolean {
+  if (driver === "codex_app_server") return true;
+  if (driver !== CODEX_POLICY_DRIVER) return false;
+  try {
+    validateCodexLaunchPolicy(launchPolicy);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function codexLaunchPolicyProfiles(policy: CodexLaunchPolicy) {
   const prefix = `paperclip-runner-policy-v1-${codexLaunchDigest(policy).slice(7)}`;
   return { default: `${prefix}-workspace-only`, plan: `${prefix}-workspace-read-only`, external: `${prefix}-external-sandbox` };

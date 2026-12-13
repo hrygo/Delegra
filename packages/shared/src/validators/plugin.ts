@@ -148,6 +148,7 @@ export const pluginEnvironmentTemplateConfigBindingSchema = z.object({
 // driver schema below is also `.strict()`, so a typo in a top-level capability
 // name cannot pass either.
 export const sandboxProviderCapabilitiesSchema = z.object({
+  perTaskIsolation: z.boolean().optional(),
   reusableLeases: z.boolean().optional(),
   nativeSyncIn: z.boolean().optional(),
   nativeSyncOut: z.boolean().optional(),

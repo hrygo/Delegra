@@ -494,6 +494,7 @@ export function assignedWorkSweep(db: Db, deps: AssignedWorkDeps) {
       sql`${issues.assigneeAgentId} is not null`,
       isNull(issues.assigneeUserId),
       isNull(issues.hiddenAt),
+      sql`coalesce(${issues.originKind}, '') <> 'employee_expert_task'`,
     )).orderBy(desc(issues.updatedAt)).limit(limit);
   }
 
@@ -538,7 +539,7 @@ export function assignedWorkSweep(db: Db, deps: AssignedWorkDeps) {
       isNull(issues.assigneeUserId),
       isNull(issues.hiddenAt),
       isNull(issues.conversationAgentId),
-      sql`coalesce(${issues.originKind}, '') <> 'chat_channel'`,
+      sql`coalesce(${issues.originKind}, '') not in ('chat_channel', 'employee_expert_task')`,
       sql`(${issues.status} <> 'blocked' or coalesce(${issues.blockedTransitionAt}, ${issues.updatedAt}) > ${new Date(at.getTime() - STALE_BLOCK_MS).toISOString()}::timestamptz)`,
       sql`(${issues.monitorNextCheckAt} is null or ${issues.monitorNextCheckAt} <= ${at.toISOString()}::timestamptz)`,
       // A legacy run whose controller lease lapsed may have lost its owner;

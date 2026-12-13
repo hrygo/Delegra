@@ -235,7 +235,7 @@ export async function canActorReceivePrivateEmployeeExpertEvent(
         : null;
 
   if (!runId && !taskId) return true;
-  if (!hasQueryableDb(db)) return true;
+  if (!hasQueryableDb(db)) return false;
 
   try {
     const rows = taskId
@@ -277,9 +277,10 @@ export async function canActorReceivePrivateEmployeeExpertEvent(
           .limit(1);
 
     const task = rows[0] ?? null;
+    if (taskId && !task) return false;
     return isPrivateEmployeeExpertEventVisibleToActor(event, task, actor, auditSubjects);
   } catch {
-    return true;
+    return false;
   }
 }
 

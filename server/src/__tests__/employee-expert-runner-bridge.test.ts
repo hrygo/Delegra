@@ -30,6 +30,121 @@ const OWNER_CRED: EmployeeCredentialContext = {
 };
 
 describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation", () => {
+  it("reconciles a succeeded heartbeat with pending questions as waiting_user", async () => {
+    const store = createInMemoryEmployeeExpertsStore();
+    const service = createEmployeeExpertsService({
+      store,
+      verifyCredential: (token) => (token === "tok_alice" ? OWNER_CRED : null),
+      isIsolationVerified: () => true,
+      now: FIXED_NOW,
+      listOrgExperts: async () => ({
+        catalogVersion: "cv_1",
+        completeness: "complete",
+        items: [{
+          expertId: EXPERT_ID,
+          displayName: "K8s Architect",
+          disambiguation: null,
+          summary: { disclosureState: "available", responsibility: null, capabilities: [], toolScope: [], updatedAt: null },
+          access: { readable: true, callableInOrg: true, callableReason: "granted", authContinuityDigest: "sha256:abc" },
+          availability: { acceptingTasks: "accepting", reason: null },
+        }],
+      }),
+      checkSessionScope: async ({ expertIds }) => ({
+        scopeVerified: true,
+        results: expertIds.map((expertId) => ({
+          expertId,
+          callableInScope: true,
+          callableReason: "granted",
+          acceptingTasks: "accepting",
+          authContinuityDigest: "sha256:abc",
+        })),
+      }),
+    });
+    const created = await service.createTask({
+      bearerToken: "tok_alice",
+      orgId: ORG_ID,
+      expertId: EXPERT_ID,
+      delegationScope: DELEGATION_SCOPE,
+      requestId: "req-reconcile-pending-question",
+      taskText: "Inspect the cluster topology.",
+      payloadDigest: "sha256:reconcile-pending-question",
+    });
+    const claim = await store.claimNextDispatchIntents({ workerId: "worker-reconcile", now: FIXED_NOW });
+    expect(claim.claimed).toHaveLength(1);
+    const taskId = created.body.taskId;
+    const runId = "run_reconcile_pending_question";
+    expect(await store.markDispatchIntentDispatched({
+      taskId,
+      runGeneration: 1,
+      kind: "initial",
+      workerId: "worker-reconcile",
+      runId,
+      now: FIXED_NOW,
+    })).toBe(true);
+
+    const revokeGatewayRun = vi.fn();
+    const findTaskById = store.findTaskById;
+    store.findTaskById = async (id) => {
+      if (id === "task_reconcile_failure") throw new Error("One task could not be loaded");
+      return findTaskById(id);
+    };
+    let queryNumber = 0;
+    const db = {
+      select: () => {
+        const query = queryNumber++;
+        return {
+          from: () => ({
+            innerJoin: () => ({
+              where: async () => [{ taskId: "task_reconcile_failure", runId: "run_failed_lookup" }, {
+                taskId,
+                companyId: ORG_ID,
+                issueId: "native_issue_1",
+                runId,
+                runGeneration: 1,
+                runStatus: "succeeded",
+                resultJson: { nativeResult: { summary: "Topology collected." } },
+                error: null,
+              }],
+            }),
+            where: async () => query === 1 ? [{
+              id: "interaction_1",
+              title: "Deployment preference",
+              summary: null,
+              payload: { questions: [{ id: "q1", prompt: "Which region?" }] },
+            }] : [],
+          }),
+        };
+      },
+    } as never;
+    const bridge = createEmployeeExpertRunnerBridge({
+      db,
+      store,
+      loadExpertProfile: async () => null,
+      loadTaskSessionParams: async () => null,
+      ensurePrivateNativeIssue: async () => undefined,
+      launchPrivateHeartbeatRun: async () => ({ runId }),
+      cancelHeartbeatRun: async () => undefined,
+      revokeGatewayRun,
+      now: FIXED_NOW,
+    });
+
+    await bridge.reconcileTerminalRuns();
+    expect(revokeGatewayRun).toHaveBeenCalledExactlyOnceWith(runId, "expired");
+
+    const reconciled = await store.findTaskById(taskId);
+    expect(reconciled).toMatchObject({
+      status: "waiting_user",
+      result: {
+        summary: "Topology collected.",
+        waitingForUser: [{
+          interactionId: "interaction_1",
+          title: "Deployment preference",
+          questions: [{ id: "q1", prompt: "Which region?" }],
+        }],
+      },
+    });
+  });
+
   it("runs full lifecycle: cold_start (with /run/delegra-refs/) -> waiting_user -> followup hot_resume -> session-loss cold_rebuild -> attributed completed envelope + 4-role ACL", async () => {
     const store = createInMemoryEmployeeExpertsStore();
     const launchedRuns: Array<{ runId: string; input: PrivateHeartbeatRunLaunchInput }> = [];
@@ -102,6 +217,7 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
         },
       }),
       loadTaskSessionParams: async () => sessionParams,
+      ensurePrivateNativeIssue: async () => undefined,
       launchPrivateHeartbeatRun: async (input) => {
         runCounter += 1;
         const runId = `run_${runCounter}`;
@@ -142,8 +258,8 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
 
     const launch1 = launchedRuns[0]!;
     const expectedNativeIssueId = deriveExpertNativeIssueUuidV5(ORG_ID, taskId);
-    expect(launch1.input.scopeKind).toBe("company");
-    expect(launch1.input.issueId).toBeNull();
+    expect(launch1.input.scopeKind).toBe("issue");
+    expect(launch1.input.issueId).toBe(expectedNativeIssueId);
     expect(launch1.input.nativeIssueId).toBe(expectedNativeIssueId);
     expect(launch1.input.contextSnapshot.contextMode).toBe("cold_start");
     expect(launch1.input.contextSnapshot.shareAgentChatThread).toBe(false);
@@ -306,7 +422,11 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
       }),
     ).toBe(false);
     expect(cancelledRuns).toHaveLength(0);
-    expect(revokedGatewayRuns).toHaveLength(0);
+    expect(revokedGatewayRuns).toEqual([
+      { runId: launch1.runId, reason: "expired" },
+      { runId: launch1.runId, reason: "expired" },
+      { runId: launch3.runId, reason: "expired" },
+    ]);
   });
 
   it("cancels active heartbeat run and revokes zero-trust gateway proxy lease on cancel intent", async () => {
@@ -365,6 +485,7 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
         profile: { orgId, expertId, delegationScope },
       }),
       loadTaskSessionParams: async () => null,
+      ensurePrivateNativeIssue: async () => undefined,
       launchPrivateHeartbeatRun: async () => ({ runId: "run_cancel_target" }),
       cancelHeartbeatRun,
       revokeGatewayRun,
@@ -402,5 +523,241 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
 
     const cancelledTask = await store.findTaskById(taskId);
     expect(cancelledTask?.status).toBe("cancelled");
+  });
+
+  it("mirrors the assembled prompt into paperclipTaskMarkdown and issues a gateway lease bound to the pre-planned run id", async () => {
+    const store = createInMemoryEmployeeExpertsStore();
+    const leaseCalls: Array<{ taskId: string; runId: string; runGeneration: number }> = [];
+    const revokedGatewayRuns: Array<{ runId: string; reason: string }> = [];
+    const launchedRuns: Array<{ runId: string; input: PrivateHeartbeatRunLaunchInput }> = [];
+    let grants = 0;
+
+    const service = createEmployeeExpertsService({
+      store,
+      verifyCredential: (tok) => (tok === "tok_alice" ? OWNER_CRED : null),
+      isIsolationVerified: () => true,
+      now: FIXED_NOW,
+      listOrgExperts: async () => ({
+        catalogVersion: "cv_1",
+        completeness: "complete",
+        items: [{
+          expertId: EXPERT_ID,
+          displayName: "K8s Architect",
+          disambiguation: null,
+          summary: { disclosureState: "available", responsibility: null, capabilities: [], toolScope: [], updatedAt: null },
+          access: { readable: true, callableInOrg: true, callableReason: "granted", authContinuityDigest: "sha256:abc" },
+          availability: { acceptingTasks: "accepting", reason: null },
+        }],
+      }),
+      checkSessionScope: async ({ expertIds }) => ({
+        scopeVerified: true,
+        results: expertIds.map((id) => ({
+          expertId: id,
+          callableInScope: true,
+          callableReason: "granted",
+          acceptingTasks: "accepting",
+          authContinuityDigest: "sha256:abc",
+        })),
+      }),
+    });
+
+    const bridge = createEmployeeExpertRunnerBridge({
+      store,
+      now: FIXED_NOW,
+      loadExpertProfile: async ({ orgId, expertId, delegationScope }) => ({
+        adapterType: "paperclip_runner",
+        harnessSupportsResume: true,
+        profile: { orgId, expertId, delegationScope },
+      }),
+      loadTaskSessionParams: async () => null,
+      ensurePrivateNativeIssue: async () => undefined,
+      launchPrivateHeartbeatRun: async (input) => {
+        const runId = input.runId ?? `run_fallback_${launchedRuns.length + 1}`;
+        launchedRuns.push({ runId, input });
+        return { runId };
+      },
+      cancelHeartbeatRun: async () => undefined,
+      acquireGatewayLease: ({ task, runId, runGeneration }) => {
+        grants += 1;
+        leaseCalls.push({ taskId: task.taskId, runId, runGeneration });
+        return { sessionToken: `tok_${grants}`, leaseExpiresAt: "2026-11-28T08:35:00Z" };
+      },
+      revokeGatewayRun: (runId, reason) => {
+        revokedGatewayRuns.push({ runId, reason });
+      },
+    });
+
+    const worker = createEmployeeExpertDispatchWorker({
+      store,
+      now: FIXED_NOW,
+      isIsolationVerified: () => true,
+      dispatchRun: bridge.dispatchRun,
+      onCancelRun: bridge.onCancelRun,
+    });
+
+    const created = await service.createTask({
+      bearerToken: "tok_alice",
+      orgId: ORG_ID,
+      expertId: EXPERT_ID,
+      delegationScope: DELEGATION_SCOPE,
+      requestId: "req-gateway-1",
+      taskText: "Inspect the cluster topology.",
+      payloadDigest: "sha256:gateway-1",
+    });
+    await worker.pollOnce();
+    expect(launchedRuns).toHaveLength(1);
+    expect(leaseCalls).toHaveLength(1);
+
+    const launch = launchedRuns[0]!;
+    // The lease binds to the pre-planned run id, so the run row can be
+    // inserted with that exact id and the sandbox token is delivered later.
+    expect(leaseCalls[0]!.runId).toBe(launch.runId);
+    expect(leaseCalls[0]!.taskId).toBe(created.body.taskId);
+    expect(leaseCalls[0]!.runGeneration).toBe(1);
+    expect(launch.input.runId).toBe(launch.runId);
+    expect(launch.input.contextSnapshot.expertGatewayProxySessionToken).toBe("tok_1");
+    expect(launch.input.contextSnapshot.expertGatewayLeaseExpiresAt).toBe("2026-11-28T08:35:00Z");
+    expect(launch.input.contextSnapshot.expertGatewayRunGeneration).toBe(1);
+    // Break B: the native runner reads paperclipTaskMarkdown, not prompt.
+    expect(launch.input.contextSnapshot.paperclipTaskMarkdown).toBe(launch.input.contextSnapshot.prompt);
+    expect(String(launch.input.contextSnapshot.paperclipTaskMarkdown)).toContain("Inspect the cluster topology.");
+
+    const finalTask = await bridge.handleRunTerminalOutcome({
+      taskId: created.body.taskId,
+      runId: launch.runId,
+      runGeneration: 1,
+      intentKind: "initial",
+      outcome: "completed",
+      result: { summary: "Topology collected." },
+    });
+    expect(finalTask.status).toBe("completed");
+    expect(revokedGatewayRuns).toEqual([{ runId: launch.runId, reason: "expired" }]);
+  });
+
+  it("revokes the gateway lease when the private heartbeat insert fails", async () => {
+    const store = createInMemoryEmployeeExpertsStore();
+    const revokedGatewayRuns: Array<{ runId: string; reason: string }> = [];
+    let leaseRunId: string | null = null;
+
+    const service = createEmployeeExpertsService({
+      store,
+      verifyCredential: (tok) => (tok === "tok_alice" ? OWNER_CRED : null),
+      isIsolationVerified: () => true,
+      now: FIXED_NOW,
+      listOrgExperts: async () => ({
+        catalogVersion: "cv_1",
+        completeness: "complete",
+        items: [{
+          expertId: EXPERT_ID,
+          displayName: "K8s Architect",
+          disambiguation: null,
+          summary: { disclosureState: "available", responsibility: null, capabilities: [], toolScope: [], updatedAt: null },
+          access: { readable: true, callableInOrg: true, callableReason: "granted", authContinuityDigest: "sha256:abc" },
+          availability: { acceptingTasks: "accepting", reason: null },
+        }],
+      }),
+      checkSessionScope: async ({ expertIds }) => ({
+        scopeVerified: true,
+        results: expertIds.map((id) => ({
+          expertId: id,
+          callableInScope: true,
+          callableReason: "granted",
+          acceptingTasks: "accepting",
+          authContinuityDigest: "sha256:abc",
+        })),
+      }),
+    });
+
+    const bridge = createEmployeeExpertRunnerBridge({
+      store,
+      now: FIXED_NOW,
+      loadExpertProfile: async ({ orgId, expertId, delegationScope }) => ({
+        adapterType: "paperclip_runner",
+        harnessSupportsResume: true,
+        profile: { orgId, expertId, delegationScope },
+      }),
+      loadTaskSessionParams: async () => null,
+      ensurePrivateNativeIssue: async () => undefined,
+      launchPrivateHeartbeatRun: async () => {
+        throw new Error("heartbeat insert failed");
+      },
+      cancelHeartbeatRun: async () => undefined,
+      acquireGatewayLease: ({ runId }) => {
+        leaseRunId = runId;
+        return { sessionToken: "tok_fail", leaseExpiresAt: "2026-11-28T08:35:00Z" };
+      },
+      revokeGatewayRun: (runId, reason) => {
+        revokedGatewayRuns.push({ runId, reason });
+      },
+    });
+
+    const worker = createEmployeeExpertDispatchWorker({
+      store,
+      now: FIXED_NOW,
+      isIsolationVerified: () => true,
+      dispatchRun: bridge.dispatchRun,
+      onCancelRun: bridge.onCancelRun,
+    });
+
+    await service.createTask({
+      bearerToken: "tok_alice",
+      orgId: ORG_ID,
+      expertId: EXPERT_ID,
+      delegationScope: DELEGATION_SCOPE,
+      requestId: "req-launch-fail",
+      taskText: "This launch will fail.",
+      payloadDigest: "sha256:launch-fail",
+    });
+    const poll = await worker.pollOnce();
+    expect(poll.requeued).toBe(1);
+    expect(leaseRunId).not.toBeNull();
+    expect(revokedGatewayRuns).toEqual([{ runId: leaseRunId, reason: "cancelled" }]);
+  });
+
+  it("propagates cancel and revoke failures instead of swallowing them", async () => {
+    const store = createInMemoryEmployeeExpertsStore();
+    const revokeGatewayRun = vi.fn();
+    const bridge = createEmployeeExpertRunnerBridge({
+      store,
+      now: FIXED_NOW,
+      loadExpertProfile: async () => null,
+      loadTaskSessionParams: async () => null,
+      ensurePrivateNativeIssue: async () => undefined,
+      launchPrivateHeartbeatRun: async () => ({ runId: "run_x" }),
+      cancelHeartbeatRun: () => {
+        throw new Error("heartbeat cancel failed");
+      },
+      revokeGatewayRun,
+    });
+
+    await expect(bridge.onCancelRun({
+      task: { runId: "run_x" } as never,
+      intent: { kind: "cancel" } as never,
+      nativeIssueId: "native_issue_x",
+    })).rejects.toThrow("heartbeat cancel failed");
+    // Revocation still ran even though heartbeat cancel threw.
+    expect(revokeGatewayRun).toHaveBeenCalledWith("run_x", "cancelled");
+
+    const revokeFailures: string[] = [];
+    const revokeFailingBridge = createEmployeeExpertRunnerBridge({
+      store,
+      now: FIXED_NOW,
+      loadExpertProfile: async () => null,
+      loadTaskSessionParams: async () => null,
+      ensurePrivateNativeIssue: async () => undefined,
+      launchPrivateHeartbeatRun: async () => ({ runId: "run_y" }),
+      cancelHeartbeatRun: () => {
+        revokeFailures.push("cancel");
+      },
+      revokeGatewayRun: () => {
+        throw new Error("gateway revoke failed");
+      },
+    });
+    await expect(revokeFailingBridge.onCancelRun({
+      task: { runId: "run_y" } as never,
+      intent: { kind: "cancel" } as never,
+      nativeIssueId: "native_issue_y",
+    })).rejects.toThrow("gateway revoke failed");
+    expect(revokeFailures).toEqual(["cancel"]);
   });
 });
