@@ -36,7 +36,7 @@ export interface HeartbeatTaskContextInput {
   task: {
     issueRef: Pick<IssueContext,
       "id" | "identifier" | "title" | "status" | "priority" | "workMode" |
-      "conversationAgentId" | "description" | "projectId"> | null;
+      "conversationAgentId" | "description" | "projectId"> & Partial<Pick<IssueContext, "originKind" | "originId">> | null;
     issueContext: IssueContext | null;
     context: Record<string, unknown>;
     taskSession: Pick<typeof agentTaskSessions.$inferSelect, "lastRunId"> | null;
@@ -426,7 +426,12 @@ export async function prepareHeartbeatTaskContext(db: Db, input: HeartbeatTaskCo
     : null;
   if (workflowCase) context.paperclipCase = workflowCase;
   else delete context.paperclipCase;
-  const assignmentPrefix = liveVoiceTaskPrefix + caseExecutionMarkdown(workflowCase);
+  // The issue renderer replaces the bridge's markdown, including its authorized history.
+  const expertRefs = issueRef?.originKind === "employee_expert_task"
+    && issueRef.originId && issueRef.originId === context.employeeExpertTaskId
+    && typeof context.employeeExpertReadOnlyRefs === "string"
+    ? context.employeeExpertReadOnlyRefs + "\n\n" : "";
+  const assignmentPrefix = liveVoiceTaskPrefix + caseExecutionMarkdown(workflowCase) + expertRefs;
   // Experimental standing checks (enableResponsibilities): a timer wake with
   // no task carries the agent's active standing checks, rebuilt each wake.
   const standingChecks = !issueRef && experimentalInstanceSettings.enableResponsibilities === true

@@ -234,6 +234,7 @@ export function buildPrivateExpertRunContextSnapshot(input: {
     workspaceId: assembled.executionContext.workspaceId,
     toolCacheNamespace: assembled.executionContext.toolCacheNamespace,
     prompt: assembled.composedPrompt,
+    ...(assembled.reuseRefsBlock ? { employeeExpertReadOnlyRefs: assembled.reuseRefsBlock } : {}),
     // The native runner prompt is built from `paperclipTaskMarkdown*`, not `prompt`.
     // Mirror the assembled brief here so the expert's system/user task text reaches
     // `runtime-selection.ts` instead of falling back to the private issue title.

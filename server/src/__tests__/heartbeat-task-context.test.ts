@@ -157,6 +157,29 @@ describePostgres("heartbeat task context delivered to an adapter", () => {
     expect(captured.has(run!.id)).toBe(false);
   });
 
+  it.each(["task_current", "task_other"])("rebuilds expert markdown only for matching task %s", async originId => {
+    const f = await seed();
+    const [run] = await db.insert(heartbeatRuns).values({ companyId: f.companyId, agentId: f.agentId,
+      status: "running", issueId: f.issueId }).returning();
+    const [agent] = await db.select().from(agents).where(eq(agents.id, f.agentId));
+    const [issue] = await db.select().from(issues).where(eq(issues.id, f.issueId));
+    const issueRef = { ...issue, originKind: "employee_expert_task", originId, description: "Current question" };
+    const context: Record<string, unknown> = { issueId: f.issueId, employeeExpertTaskId: "task_current",
+      employeeExpertReadOnlyRefs: "prior budget 914", paperclipTaskMarkdown: "stale markdown" };
+    await prepareHeartbeatTaskContext(db, {
+      run, agent, task: { issueRef, issueContext: null, context, taskSession: null },
+      policy: { trustPreset: { kind: "standard" }, experimentalInstanceSettings: {} },
+      services: { issuesSvc: { getAncestors: async () => [] }, getPinnedSkillTestContext: async () => null },
+    });
+    for (const key of ["paperclipTaskMarkdown", "paperclipTaskMarkdownAssignment"]) {
+      for (const text of [context[key], context[key + "Compact"] ?? context[key]]) {
+        expect(text).toBeTypeOf("string");
+        expect(text).not.toContain("stale markdown");
+        expect(String(text).includes("prior budget 914")).toBe(originId === "task_current");
+      }
+    }
+  });
+
   it("preserves deleted comment metadata without delivering its body", async () => {
     const f = await seed();
     const commentId = randomUUID();

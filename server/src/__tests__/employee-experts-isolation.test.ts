@@ -17,6 +17,7 @@ import {
   type EmployeeCredentialContext,
 } from "../services/employee-experts.js";
 import { createInMemoryEmployeeExpertsStore } from "../services/employee-experts-store.js";
+import { assembleExpertSessionContext } from "../services/employee-expert-context-assembler.js";
 
 const CRED: EmployeeCredentialContext = {
   instanceId: "delegra-prod-cn-01",
@@ -68,6 +69,45 @@ describe("Delegra #96: per-task runner isolation, runGeneration fencing, read-on
     });
     return { svc, store };
   }
+
+  it("imports only completed private turns from the same verified expert conversation", async () => {
+    const { svc, store } = buildService();
+    const request = {
+      bearerToken: "tok", orgId: "org_01", expertId: "exp_fin_01", delegationScope: "project:proj_A",
+      originSessionRef: "chat-A", requestId: "first", taskText: "K583 budget 276", payloadDigest: "sha256:first",
+    };
+    const first = await svc.createTask(request);
+    const read = store.findTaskById;
+    const source = (await read(first.body.taskId))!;
+    const prior = { ...source, status: "completed" as const, result: { summary: "noted", hidden: "private" } };
+    const next = { ...request, requestId: "second", payloadDigest: "sha256:second", taskText: "change budget to 415",
+      reuseRefs: ["dsh-turn:" + source.taskId] };
+    for (const field of ["orgId", "instanceId", "issuer", "responsibleUserId", "expertId", "delegationScope", "originSessionRef"]) {
+      store.findTaskById = async () => ({ ...prior, [field]: "different" });
+      await expect(svc.createTask(next)).rejects.toMatchObject({ code: "EXPERT_CALL_FORBIDDEN" });
+    }
+    store.findTaskById = async () => prior;
+    const second = await svc.createTask(next);
+    const [intent] = await store.listDispatchIntents(second.body.taskId);
+    expect(intent?.payload.reuseRefSnapshots).toMatchObject([{
+      readOnly: true, contentSnapshot: JSON.stringify({ user: "K583 budget 276", assistant: "noted" }),
+    }]);
+    const updated = (await read(second.body.taskId))!;
+    store.findTaskById = async id => id === prior.taskId ? prior : id === updated.taskId
+      ? { ...updated, status: "completed", result: { summary: "updated" } } : read(id);
+    const third = await svc.createTask({ ...request, requestId: "third", payloadDigest: "sha256:third",
+      taskText: "Which project and current budget?", reuseRefs: [...next.reuseRefs, "dsh-turn:" + updated.taskId] });
+    const current = (await read(third.body.taskId))!;
+    const [dispatch] = await store.listDispatchIntents(current.taskId);
+    const context = assembleExpertSessionContext({
+      task: current, currentTurnTaskText: current.taskText, intentKind: "initial",
+      expertProfile: { orgId: request.orgId, expertId: request.expertId, expertName: "Finance", delegationScope: request.delegationScope },
+      reuseRefSnapshots: dispatch!.payload.reuseRefSnapshots as ReadOnlyReuseRefSnapshot[],
+    });
+    expect(context.composedPrompt).toMatch(/K583 budget 276[\s\S]*change budget to 415[\s\S]*Which project/);
+    expect(context.composedPrompt).not.toContain('"hidden"');
+    expect(context.taskKey).not.toEqual(buildIsolatedEmployeeTaskExecutionContext(prior).threadId);
+  });
 
   it("pins an immutable environment and Provider contract across acceptance and followups", async () => {
     const binding = createEmployeeExpertIsolationBinding({

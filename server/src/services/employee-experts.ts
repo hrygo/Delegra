@@ -686,7 +686,35 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
 
     const cleanReuseRefs = Array.isArray(input.reuseRefs) ? input.reuseRefs.filter(isNonEmptyString) : [];
     let reuseRefSnapshots: ReadOnlyReuseRefSnapshot[] = [];
-    if (cleanReuseRefs.length > 0 && options.authorizeReuseRef) {
+    const priorTurns = cleanReuseRefs.filter((ref) => ref.trim().startsWith("dsh-turn:"));
+    if (priorTurns.length > 0) {
+      const session = input.originSessionRef?.trim();
+      if (!session || priorTurns.length > 6 || priorTurns.length !== cleanReuseRefs.length) {
+        throw new EmployeeExpertsError("EXPERT_CALL_FORBIDDEN", "Invalid expert conversation references.");
+      }
+      for (const ref of priorTurns) {
+        const id = /^dsh-turn:(task_[a-f0-9]{16})$/.exec(ref)?.[1];
+        const previous = id ? await store.findTaskById(id) : null;
+        if (!previous || previous.visibility !== "private" || previous.originClient !== "dsh"
+          || previous.orgId !== cred.orgId || previous.instanceId !== cred.instanceId
+          || previous.issuer !== cred.issuer || previous.responsibleUserId !== cred.subject
+          || previous.originSessionRef !== session || previous.expertId !== cleanExpertId
+          || previous.delegationScope !== cleanScope) {
+          throw new EmployeeExpertsError("EXPERT_CALL_FORBIDDEN", "Expert conversation reference is unavailable.");
+        }
+        if (previous.status !== "completed" || previous.cancelRequested || previous.runGeneration !== 1) continue;
+        const summary = (previous.result as { summary?: unknown } | null)?.summary;
+        reuseRefSnapshots.push(Object.freeze({
+          refId: ref,
+          readOnly: true,
+          sourceAttribution: "Earlier turn in this conversation, oldest first",
+          contentSnapshot: JSON.stringify({
+            user: previous.taskText.slice(0, 500),
+            assistant: typeof summary === "string" ? summary.slice(0, 500) : "",
+          }),
+        }));
+      }
+    } else if (cleanReuseRefs.length > 0 && options.authorizeReuseRef) {
       reuseRefSnapshots = await resolveReadOnlyReuseRefs({
         refs: cleanReuseRefs,
         cred,
