@@ -12,7 +12,7 @@ import { executionWorkspaceService } from "../execution-workspaces.js";
 import { instanceSettingsService } from "../instance-settings.js";
 import { buildNativeExecutionInput } from "../native-runtime/native-execution-input.js";
 import { nativeRuntimeContextFixture } from "../native-runtime/runtime-context.test-fixture.js";
-import { selectHeartbeatEnvironment, type HeartbeatEnvironmentSelectionInput } from "./environment-selection.js";
+import { registerEmployeeExpertIsolationVerifier, selectHeartbeatEnvironment, type HeartbeatEnvironmentSelectionInput } from "./environment-selection.js";
 import { materializeIsolatedTaskDirectory } from "../isolated-task-directory.js";
 import { createEmployeeExpertIsolationBinding } from "../employee-expert-isolation.js";
 
@@ -21,6 +21,46 @@ vi.mock("../git-workspace-restoration.js", async importOriginal => {
   const actual = await importOriginal<typeof import("../git-workspace-restoration.js")>();
   return { ...actual, readGitCacheExpiration: (workspace: Parameters<typeof actual.readGitCacheExpiration>[0]) =>
     restoration.removed ? { workspaceRemoved: true } as ReturnType<typeof actual.readGitCacheExpiration> : actual.readGitCacheExpiration(workspace) };
+});
+
+it("uses the live app verifier when a generic scheduler claims a private run", async () => {
+  const db = {} as Db;
+  const binding = createEmployeeExpertIsolationBinding({
+    environmentId: "sandbox",
+    environmentConfig: {},
+    provider: {
+      pluginId: "k8s",
+      pluginKey: "paperclip.kubernetes-sandbox-provider",
+      pluginVersion: "1.0.0",
+      manifestDigest: "c".repeat(64),
+      driverKey: "kubernetes",
+      perTaskIsolation: true,
+      reusableLeases: false,
+      supportedMethods: ["environmentAcquireLease", "environmentReleaseLease", "environmentDestroyLease"],
+    },
+  });
+  const input = {
+    agent: { id: "tester", companyId: "org" },
+    run: { contextSnapshot: { employeeExpertTaskId: "task", employeeExpertIsolationBinding: binding } },
+    task: { issueRef: { originKind: "employee_expert_task", originId: "task" } },
+    policy: {}, config: {}, services: {},
+  } as unknown as HeartbeatEnvironmentSelectionInput;
+  const rejection = { resultJson: { configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" } } };
+  const verify = vi.fn(async () => false);
+  const unregister = registerEmployeeExpertIsolationVerifier(db, verify);
+  try {
+    await expect(selectHeartbeatEnvironment({} as Db, input)).rejects.toMatchObject(rejection);
+    expect(verify).not.toHaveBeenCalled();
+    await expect(selectHeartbeatEnvironment(db, input)).rejects.toMatchObject(rejection);
+    expect(verify).toHaveBeenCalledWith({ orgId: "org", expertId: "tester", binding });
+    verify.mockResolvedValue(true);
+    const reachedRouting = new Error("reached runtime routing");
+    Object.defineProperty(input.run, "runnerProfileJson", { get() { throw reachedRouting; } });
+    await expect(selectHeartbeatEnvironment(db, input)).rejects.toBe(reachedRouting);
+  } finally {
+    unregister();
+  }
+  await expect(selectHeartbeatEnvironment(db, input)).rejects.toMatchObject(rejection);
 });
 
 const support = await getEmbeddedPostgresTestSupport();
@@ -145,6 +185,29 @@ describe.skipIf(!support.supported)("heartbeat environment selection boundary", 
     expect(selected.environmentResolution).toEqual({ environmentId: boundEnvironment.id, source: "run" });
     expect(selected.selectedEnvironmentId).toBe(boundEnvironment.id);
 
+    // A generic scheduler or restart recovery claims the same persisted task.
+    delete f.input.verifyEmployeeExpertIsolationBinding;
+    const verify = vi.fn(async () => true);
+    const unregister = registerEmployeeExpertIsolationVerifier(db, verify);
+    try {
+      expect((await selectHeartbeatEnvironment(db, f.input)).selectedEnvironmentId).toBe(boundEnvironment.id);
+      expect(verify).toHaveBeenCalledWith({ orgId: f.input.agent.companyId, expertId: f.input.agent.id, binding });
+      await expect(selectHeartbeatEnvironment({} as Db, f.input)).rejects.toMatchObject({
+        resultJson: { configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" } },
+      });
+      verify.mockResolvedValue(false);
+      await expect(selectHeartbeatEnvironment(db, f.input)).rejects.toMatchObject({
+        resultJson: { configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" } },
+      });
+      expect(verify).toHaveBeenCalledTimes(2);
+    } finally {
+      unregister();
+    }
+    verify.mockResolvedValue(true);
+    await expect(selectHeartbeatEnvironment(db, f.input)).rejects.toMatchObject({
+      resultJson: { configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" } },
+    });
+    f.input.verifyEmployeeExpertIsolationBinding = async () => true;
     f.input.run.contextSnapshot = { employeeExpertIsolationBinding: binding };
     await expect(selectHeartbeatEnvironment(db, f.input)).rejects.toMatchObject({
       resultJson: { configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" } },
