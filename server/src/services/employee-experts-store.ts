@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, lte, sql } from "drizzle-orm";
+import { and, desc, eq, lte, sql } from "drizzle-orm";
 import {
   agentMemberships,
   agents,
@@ -26,6 +26,7 @@ import {
 import type { EmployeeExpertIsolationBinding } from "./employee-expert-isolation.js";
 import {
   buildIsolatedEmployeeTaskExecutionContext,
+  deriveExpertNativeIssueUuidV5,
   type IsolatedEmployeeTaskExecutionContext,
   type ReadOnlyReuseRefSnapshot,
 } from "./employee-expert-isolation.js";
@@ -89,6 +90,7 @@ export const DEFAULT_DISPATCH_LEASE_DURATION_MS = 90_000;
 export const DEFAULT_DISPATCH_MAX_ATTEMPTS = 3;
 
 export interface EmployeeExpertsStore {
+  findConversation(task: EmployeeExpertTaskRecord): Promise<EmployeeExpertTaskRecord | null>;
   findIdempotencyReceipt(key: {
     orgId: string;
     issuer: string;
@@ -104,6 +106,7 @@ export interface EmployeeExpertsStore {
     beforeCommitHook?: () => Promise<void> | void;
   }): Promise<{ created: boolean; receipt: IdempotencyReceiptRecord; task: EmployeeExpertTaskRecord }>;
   createFollowupAtomically(input: {
+    expectedGeneration?: number;
     taskId: string;
     receipt: Omit<IdempotencyReceiptRecord, "status" | "runGeneration">;
     taskText: string;
@@ -164,6 +167,30 @@ export interface EmployeeExpertsStore {
 }
 
 const TERMINAL_STATUSES = new Set<EmployeeExpertTaskStatus>(["completed", "failed", "cancelled"]);
+
+function conversationKey(t: EmployeeExpertTaskRecord) {
+  return JSON.stringify([t.instanceId, t.orgId, t.issuer, t.responsibleUserId, t.visibility,
+    t.originClient, t.originSessionRef, t.expertId, t.delegationScope]);
+}
+
+function canContinue(task: EmployeeExpertTaskRecord | undefined) {
+  return task && task.status !== "cancelled" && task.status !== "failed" ? task : null;
+}
+
+function conversationWhere(t: EmployeeExpertTaskRecord) {
+  const table = employeeExpertTasks;
+  return and(eq(table.orgId, t.orgId), eq(table.instanceId, t.instanceId), eq(table.issuer, t.issuer),
+    eq(table.responsibleUserId, t.responsibleUserId), eq(table.visibility, "private"),
+    eq(table.originClient, t.originClient), eq(table.originSessionRef, t.originSessionRef!),
+    eq(table.expertId, t.expertId), eq(table.delegationScope, t.delegationScope));
+}
+
+function assertFollowupState(task: EmployeeExpertTaskRecord, expected?: number) {
+  if (task.cancelRequested || task.status === "cancelled" || task.status === "failed"
+    || (expected !== undefined && (task.runGeneration !== expected || task.status !== "completed"))) {
+    throw new EmployeeExpertsError("EXPERT_TASK_STATE_CONFLICT", "The task is not ready for this followup.");
+  }
+}
 
 function idempMapKey(k: {
   orgId: string;
@@ -271,6 +298,9 @@ export function createInMemoryEmployeeExpertsStore(): EmployeeExpertsStore {
   const intents: DispatchIntentRecord[] = [];
 
   return {
+    async findConversation(task) {
+      return canContinue([...tasks.values()].reverse().find(t => conversationKey(t) === conversationKey(task)));
+    },
     async findIdempotencyReceipt(key) {
       return receipts.get(idempMapKey(key)) ?? null;
     },
@@ -290,6 +320,10 @@ export function createInMemoryEmployeeExpertsStore(): EmployeeExpertsStore {
       if (input.beforeCommitHook) {
         await input.beforeCommitHook();
       }
+      if (input.task.originSessionRef && canContinue([...tasks.values()].reverse()
+        .find(t => conversationKey(t) === conversationKey(input.task)))) {
+        throw new EmployeeExpertsError("EXPERT_TASK_STATE_CONFLICT", "Conversation already exists.");
+      }
       tasks.set(input.task.taskId, { ...input.task });
       receipts.set(k, { ...input.receipt });
       intents.push({ ...input.dispatchIntent, payload: { ...(input.dispatchIntent.payload ?? {}) } });
@@ -305,12 +339,12 @@ export function createInMemoryEmployeeExpertsStore(): EmployeeExpertsStore {
       if (existing) {
         return { created: false, receipt: existing, task };
       }
-      if (TERMINAL_STATUSES.has(task.status)) {
-        throw new EmployeeExpertsError("EXPERT_TASK_STATE_CONFLICT", "Cannot submit a followup to a terminal task.");
-      }
+      assertFollowupState(task, input.expectedGeneration);
       if (input.beforeCommitHook) {
         await input.beforeCommitHook();
       }
+      assertFollowupState(task, input.expectedGeneration);
+      Object.assign(task, { runId: null, result: null, artifacts: [], sources: [] });
       task.runGeneration += 1;
       task.status = "queued";
       const receipt: IdempotencyReceiptRecord = {
@@ -552,6 +586,11 @@ export function createPgEmployeeExpertsStore(db: Db): EmployeeExpertsStore {
   }
 
   return {
+    async findConversation(task) {
+      const [row] = await db.select().from(employeeExpertTasks).where(conversationWhere(task))
+        .orderBy(desc(employeeExpertTasks.createdAt), desc(employeeExpertTasks.taskId)).limit(1);
+      return row ? canContinue(rowToTaskRecord(row)) : null;
+    },
     async findIdempotencyReceipt(key) {
       return findReceiptTx(db, key);
     },
@@ -568,6 +607,9 @@ export function createPgEmployeeExpertsStore(db: Db): EmployeeExpertsStore {
     async acceptTaskAtomically(input) {
       try {
         return await db.transaction(async (tx) => {
+          if (input.task.originSessionRef) {
+            await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${conversationKey(input.task)}, 0))`);
+          }
           const existing = await findReceiptTx(tx, input.receipt);
           if (existing) {
             const taskRows = await tx
@@ -581,6 +623,13 @@ export function createPgEmployeeExpertsStore(db: Db): EmployeeExpertsStore {
             return { created: false, receipt: existing, task: rowToTaskRecord(taskRows[0]) };
           }
 
+          if (input.task.originSessionRef) {
+            const [other] = await tx.select().from(employeeExpertTasks).where(conversationWhere(input.task))
+              .orderBy(desc(employeeExpertTasks.createdAt), desc(employeeExpertTasks.taskId)).limit(1);
+            if (other && canContinue(rowToTaskRecord(other))) {
+              throw new EmployeeExpertsError("EXPERT_TASK_STATE_CONFLICT", "Conversation already exists.");
+            }
+          }
           await tx.insert(employeeExpertTasks).values({
             taskId: input.task.taskId,
             orgId: input.task.orgId,
@@ -656,12 +705,12 @@ export function createPgEmployeeExpertsStore(db: Db): EmployeeExpertsStore {
     async createFollowupAtomically(input) {
       try {
         return await db.transaction(async (tx) => {
-          const existing = await findReceiptTx(tx, input.receipt);
           const taskRows = await tx
             .select()
             .from(employeeExpertTasks)
             .where(eq(employeeExpertTasks.taskId, input.taskId))
-            .limit(1);
+            .limit(1).for("update");
+          const existing = await findReceiptTx(tx, input.receipt);
           const row = taskRows[0];
           if (!row) {
             throw new EmployeeExpertsError("EXPERT_TASK_NOT_FOUND", "Task not found.");
@@ -669,18 +718,14 @@ export function createPgEmployeeExpertsStore(db: Db): EmployeeExpertsStore {
           if (existing) {
             return { created: false, receipt: existing, task: rowToTaskRecord(row) };
           }
-          if (TERMINAL_STATUSES.has(row.status as EmployeeExpertTaskStatus)) {
-            throw new EmployeeExpertsError(
-              "EXPERT_TASK_STATE_CONFLICT",
-              "Cannot submit a followup to a terminal task.",
-            );
-          }
+          assertFollowupState(rowToTaskRecord(row), input.expectedGeneration);
 
           const nextGeneration = row.runGeneration + 1;
           const [updated] = await tx
             .update(employeeExpertTasks)
             .set({
               runGeneration: nextGeneration,
+              runId: null, result: null, sources: [], artifacts: [],
               status: "queued",
               updatedAt: new Date(),
             })
@@ -728,6 +773,24 @@ export function createPgEmployeeExpertsStore(db: Db): EmployeeExpertsStore {
             },
             status: "pending",
           });
+
+          // Mirror the accepted turn without triggering the comment route's wakeup.
+          const issueId = deriveExpertNativeIssueUuidV5(row.orgId, row.taskId);
+          const mirrored = await tx.execute(sql`
+            INSERT INTO issue_comments (company_id, issue_id, author_type, author_user_id, body, client_request_id)
+            SELECT i.company_id, i.id, 'user', i.responsible_user_id, ${input.taskText},
+                   ${"employee-expert-followup:" + nextGeneration}
+            FROM issues i
+            WHERE i.id = ${issueId} AND i.company_id::text = ${row.orgId}
+              AND i.origin_kind = 'employee_expert_task' AND i.origin_id = ${row.taskId}
+              AND i.visibility = 'private' AND i.privacy_root_issue_id = i.id
+              AND i.assignee_agent_id::text = ${row.expertId}
+              AND i.responsible_user_id = ${row.responsibleUserId}
+            RETURNING id
+          `);
+          if (row.status === "completed" && extractExecuteRows(mirrored).length !== 1) {
+            throw new EmployeeExpertsError("EXPERT_TASK_STATE_CONFLICT", "Private task issue binding is missing or invalid.");
+          }
 
           if (input.beforeCommitHook) {
             await input.beforeCommitHook();

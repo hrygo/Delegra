@@ -234,6 +234,8 @@ export function buildPrivateExpertRunContextSnapshot(input: {
     workspaceId: assembled.executionContext.workspaceId,
     toolCacheNamespace: assembled.executionContext.toolCacheNamespace,
     prompt: assembled.composedPrompt,
+    ...(assembled.runGeneration > 1 ? { employeeExpertCurrentTurn: assembled.currentTurnPrompt } : {}),
+    ...(assembled.reuseRefsBlock ? { employeeExpertReadOnlyRefs: assembled.reuseRefsBlock } : {}),
     // The native runner prompt is built from `paperclipTaskMarkdown*`, not `prompt`.
     // Mirror the assembled brief here so the expert's system/user task text reaches
     // `runtime-selection.ts` instead of falling back to the private issue title.
@@ -563,6 +565,8 @@ export function createPgEmployeeExpertRunnerBridge(deps: {
     },
     async ensurePrivateNativeIssue({ task, nativeIssueId }) {
       const [existing] = await deps.db.select({
+        status: issues.status,
+        responsibleUserId: issues.responsibleUserId,
         id: issues.id,
         companyId: issues.companyId,
         assigneeAgentId: issues.assigneeAgentId,
@@ -572,6 +576,7 @@ export function createPgEmployeeExpertRunnerBridge(deps: {
         originId: issues.originId,
       }).from(issues).where(eq(issues.id, nativeIssueId)).limit(1);
       const matchesTask = (row: typeof existing) => Boolean(row
+        && row.responsibleUserId === task.responsibleUserId
         && row.companyId === task.orgId
         && row.assigneeAgentId === task.expertId
         && row.visibility === "private"
@@ -582,6 +587,9 @@ export function createPgEmployeeExpertRunnerBridge(deps: {
         if (!matchesTask(existing)) throw new EmployeeExpertsError(
           "EXPERT_TASK_STATE_CONFLICT", "Native execution issue is bound to a different private task.",
         );
+        if (task.runGeneration > 1 && existing.status === "done") {
+          await issueService(deps.db).update(nativeIssueId, { status: "todo" });
+        }
         return;
       }
       try {
@@ -600,6 +608,8 @@ export function createPgEmployeeExpertRunnerBridge(deps: {
         });
       } catch (error) {
         const [raced] = await deps.db.select({
+          status: issues.status,
+          responsibleUserId: issues.responsibleUserId,
           id: issues.id,
           companyId: issues.companyId,
           assigneeAgentId: issues.assigneeAgentId,

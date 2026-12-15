@@ -1105,13 +1105,16 @@
       "status": "active",
       "commits": [
         "59bf78518f22a40353aae10efd1fd5135a27b41a",
-        "1d16ec20c395809f12541bcce11ae009245a3585"
+        "1d16ec20c395809f12541bcce11ae009245a3585",
+        "2c06dbf24b425d71210a1723a32618e74f4bb7a0",
+        "67320bf06cbac4f8d1e774631cd814ab033d6152",
+        "09bfe8c78fd1c6c1acfeacc5bb473cea39d2b509"
       ],
       "owner": "hrygo",
       "reviewBy": "2027-01-12",
-      "verifiedAt": "2026-12-11",
+      "verifiedAt": "2026-12-15",
       "retireWhen": "The accepted stable base supports employees dispatching and reconciling isolated private expert tasks with equivalent authorization, gateway revocation, and cleanup guarantees.",
-      "notes": "Refs hrygo/Delegra#116. Finishes private expert task dispatch, result reconciliation, and fail-closed Kubernetes environment binding; persists cancellation cleanup retries and revokes gateway leases before result publication. Focused server and embedded PostgreSQL tests passed; live K3s acceptance remains pending."
+      "notes": "Refs hrygo/Delegra#116. Private expert dispatch, result reconciliation, Kubernetes environment binding, cancellation cleanup retries and gateway revocation. Scoped followups reuse the private task and record employee comments. Focused server and embedded PostgreSQL tests passed. K3s followups were verified before the final retry, receipt and ownership checks."
     }
   ],
   "previousStableBases": [

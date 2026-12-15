@@ -278,6 +278,7 @@ import { chatInboundWakeNoticeWork } from "./services/chat-inbound-wake-notice-w
 import { chatFailedRetryNoticeWork } from "./services/chat-failed-retry-notice-work.js";
 import { chatRunMilestoneWork } from "./services/chat-run-milestone-work.js";
 import { heartbeatService } from "./services/heartbeat.js";
+import { registerEmployeeExpertIsolationVerifier } from "./services/heartbeat/environment-selection.js";
 import { registerInterruptedTurnChatRetry } from "./services/heartbeat/restart-interrupted-turn.js";
 import { pluginLifecycleManager } from "./services/plugin-lifecycle.js";
 import { loadPluginAppCatalog } from "./services/plugin-app-catalog.js";
@@ -775,6 +776,15 @@ export async function createApp(
       });
     },
   });
+  const unregisterIsolationVerifier = registerEmployeeExpertIsolationVerifier(
+    db,
+    async ({ orgId, expertId, binding }) =>
+      employeeExpertIsolationBindingsEqual(binding, await resolveEmployeeExpertIsolationBinding({
+        orgId,
+        expertId,
+        environmentId: binding.environmentId,
+      })),
+  );
   const employeeExpertsStore = createPgEmployeeExpertsStore(db);
   const employeeExpertsAdapters = createPgEmployeeExpertsAdapters(db);
   const employeeExperts =
@@ -799,12 +809,6 @@ export async function createApp(
   const agentLifecycle = startAgentLifecycle(db, createLifecycleDriver(db, workerManager), () => lifecyclePluginsReady && !isWarmStandby() && !isIdleTaskDrainActive());
   const connectionIntentHeartbeat = heartbeatService(db, {
     pluginWorkerManager: workerManager,
-    verifyEmployeeExpertIsolationBinding: async ({ orgId, expertId, binding }) =>
-      employeeExpertIsolationBindingsEqual(binding, await resolveEmployeeExpertIsolationBinding({
-        orgId,
-        expertId,
-        environmentId: binding.environmentId,
-      })),
   });
   // Zero-trust expert gateway. When upstream model credentials are configured,
   // every expert run receives a one-time proxy session token bound to the
@@ -1775,6 +1779,7 @@ export async function createApp(
         if (serverMetrics) stopServerMetrics(serverMetrics);
       });
     });
+    appServicesShutdown = appServicesShutdown.finally(unregisterIsolationVerifier);
     return appServicesShutdown;
   };
   app.locals.paperclipShutdown = shutdownAppServices;

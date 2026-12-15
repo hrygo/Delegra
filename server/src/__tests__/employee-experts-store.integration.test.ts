@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createDb } from "@paperclipai/db";
+import { agents, companies, createDb, issueComments, issues } from "@paperclipai/db";
+import { eq } from "drizzle-orm";
+import { deriveExpertNativeIssueUuidV5 } from "../services/employee-expert-isolation.js";
 import { createPgEmployeeExpertsStore } from "../services/employee-experts-store.js";
 import { startEmbeddedPostgresTestDatabase } from "./helpers/embedded-postgres.js";
 
@@ -24,14 +26,14 @@ describe("PostgreSQL employee expert task store", () => {
     const taskId = `task_${randomUUID()}`;
     const task = {
       taskId,
-      orgId: "org_integration",
+      orgId: randomUUID(),
       instanceId: "delegra-integration",
       issuer: "https://iam.example.test",
       responsibleUserId: "employee-1",
       visibility: "private" as const,
       originClient: "dsh" as const,
       originSessionRef: null,
-      expertId: "expert-1",
+      expertId: randomUUID(),
       delegationScope: "org:org_integration",
       requestId: "request-initial",
       payloadDigest: "sha256:initial",
@@ -104,20 +106,34 @@ describe("PostgreSQL employee expert task store", () => {
       now: () => now,
     })).toBe(true);
 
-    const followup = await store.createFollowupAtomically({
+    const issueId = deriveExpertNativeIssueUuidV5(task.orgId, taskId);
+    await db.insert(companies).values({ id: task.orgId, name: "Test", issuePrefix: "DEL" });
+    await db.insert(agents).values({ id: task.expertId, companyId: task.orgId, name: "Expert" });
+    await db.insert(issues).values({
+      id: issueId, companyId: task.orgId, title: "Private expert task", visibility: "private",
+      privacyRootIssueId: issueId, originKind: "employee_expert_task", originId: taskId,
+      assigneeAgentId: task.expertId, responsibleUserId: task.responsibleUserId,
+    });
+    const comments = () => db.select().from(issueComments).where(eq(issueComments.issueId, issueId));
+    const followupInput = {
       taskId,
       receipt: {
         orgId: task.orgId,
         issuer: task.issuer,
         subject: task.responsibleUserId,
-        op: "followup",
+        op: "followup" as const,
         requestId: "request-followup",
         taskId,
         payloadDigest: "sha256:followup",
       },
       taskText: "Compare against the prior quarter",
       reuseRefs: [],
-    });
+    };
+    await expect(store.createFollowupAtomically({
+      ...followupInput, beforeCommitHook: () => { throw new Error("rollback"); },
+    })).rejects.toThrow("rollback");
+    expect(await comments()).toHaveLength(0);
+    const followup = await store.createFollowupAtomically(followupInput);
     expect(followup.created).toBe(true);
     expect(followup.receipt.runGeneration).toBe(2);
     const followupReplay = await store.createFollowupAtomically({
@@ -136,6 +152,10 @@ describe("PostgreSQL employee expert task store", () => {
     });
     expect(followupReplay.created).toBe(false);
     expect(followupReplay.receipt.runGeneration).toBe(2);
+    expect(await comments()).toMatchObject([{
+      authorUserId: task.responsibleUserId, authorAgentId: null, body: followupInput.taskText,
+      clientRequestId: "employee-expert-followup:2",
+    }]);
 
     const followupClaim = await store.claimNextDispatchIntents({ workerId: "worker-2", now: () => now + 1 });
     expect(followupClaim.claimed).toHaveLength(1);

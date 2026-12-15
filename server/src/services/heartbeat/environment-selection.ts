@@ -108,6 +108,17 @@ export interface HeartbeatEnvironmentSelectionInput {
   }) => Promise<boolean>;
 }
 
+type IsolationVerifier = NonNullable<HeartbeatEnvironmentSelectionInput["verifyEmployeeExpertIsolationBinding"]>;
+const isolationVerifiers = new WeakMap<Db, IsolationVerifier>();
+
+// Schedulers can be constructed before createApp, and any of them can claim a queued run.
+export function registerEmployeeExpertIsolationVerifier(db: Db, verify: IsolationVerifier) {
+  isolationVerifiers.set(db, verify);
+  return () => {
+    if (isolationVerifiers.get(db) === verify) isolationVerifiers.delete(db);
+  };
+}
+
 function readNonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value : null;
 }
@@ -126,12 +137,13 @@ export async function selectHeartbeatEnvironment(db: Db, input: HeartbeatEnviron
   const rawEmployeeExpertIsolationBinding = run.contextSnapshot?.employeeExpertIsolationBinding;
   let employeeExpertIsolationBinding: EmployeeExpertIsolationBinding | null = null;
   if (isPrivateEmployeeExpertRun) {
+    const verify = input.verifyEmployeeExpertIsolationBinding ?? isolationVerifiers.get(db);
     if (input.task.issueRef?.originKind !== "employee_expert_task"
       || !employeeExpertTaskId
       || input.task.issueRef.originId !== employeeExpertTaskId
       || !isEmployeeExpertIsolationBinding(rawEmployeeExpertIsolationBinding)
-      || !input.verifyEmployeeExpertIsolationBinding
-      || !await input.verifyEmployeeExpertIsolationBinding({
+      || !verify
+      || !await verify({
         orgId: agent.companyId,
         expertId: agent.id,
         binding: rawEmployeeExpertIsolationBinding,
