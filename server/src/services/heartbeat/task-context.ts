@@ -431,7 +431,11 @@ export async function prepareHeartbeatTaskContext(db: Db, input: HeartbeatTaskCo
     && issueRef.originId && issueRef.originId === context.employeeExpertTaskId
     && typeof context.employeeExpertReadOnlyRefs === "string"
     ? context.employeeExpertReadOnlyRefs + "\n\n" : "";
-  const assignmentPrefix = liveVoiceTaskPrefix + caseExecutionMarkdown(workflowCase) + expertRefs;
+  const expertTurn = issueRef?.originKind === "employee_expert_task" && issueRef.originId
+    && issueRef.originId === context.employeeExpertTaskId && typeof context.employeeExpertCurrentTurn === "string"
+    ? context.employeeExpertCurrentTurn : "";
+  const assignmentPrefix = liveVoiceTaskPrefix + caseExecutionMarkdown(workflowCase) + expertRefs
+    + (expertTurn ? expertTurn + "\n\n" : "");
   // Experimental standing checks (enableResponsibilities): a timer wake with
   // no task carries the agent's active standing checks, rebuilt each wake.
   const standingChecks = !issueRef && experimentalInstanceSettings.enableResponsibilities === true
@@ -441,7 +445,8 @@ export async function prepareHeartbeatTaskContext(db: Db, input: HeartbeatTaskCo
   // A wake with no task builds no task markdown; never let that read as "null".
   const markdown = (options: { includeDescription?: boolean; includeWakeComments?: boolean }) =>
     assignmentPrefix
-      + [buildPaperclipTaskMarkdown({ ...taskMarkdownInput, taskPlan, ...options }), standingChecks].filter(Boolean).join("\n\n")
+      + [buildPaperclipTaskMarkdown({ ...taskMarkdownInput, taskPlan, ...options,
+        ...(expertTurn ? { includeDescription: false } : {}) }), standingChecks].filter(Boolean).join("\n\n")
       + chatCompletionInstruction(context);
   let taskMarkdown = markdown({});
   let taskMarkdownAssignment = markdown({ includeWakeComments: false });
@@ -452,7 +457,7 @@ export async function prepareHeartbeatTaskContext(db: Db, input: HeartbeatTaskCo
       id: issueRef.id,
       identifier: issueRef.identifier,
       title: issueRef.title,
-      description: isConversation(issueContext) ? null : issueRef.description,
+      description: isConversation(issueContext) ? null : expertTurn || issueRef.description,
       workMode: issueRef.workMode,
     };
   } else {

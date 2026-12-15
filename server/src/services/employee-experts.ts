@@ -643,16 +643,17 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
       if (!existingTask || !expertVisible || !expertCallable || !isPrivateTaskVisibleTo(existingTask, cred, auditSubjects)) {
         throw new EmployeeExpertsError("EXPERT_TASK_NOT_FOUND", "Task is not accessible.");
       }
+      assertCurrentReceipt(existingTask, existingReceipt.runGeneration);
       tasksById.set(existingTask.taskId, existingTask);
       return {
         httpStatus: 200 as const,
         body: {
           scope: toScopeEnvelope(cred),
           taskId: existingTask.taskId,
-          requestId: existingTask.requestId,
+          requestId: existingReceipt.requestId,
           status: existingTask.status,
           acceptedAt: existingTask.acceptedAt,
-          runGeneration: existingTask.runGeneration,
+          runGeneration: existingReceipt.runGeneration,
           resultVersion: existingTask.resultVersion,
           idempotentReplay: true,
         },
@@ -750,7 +751,15 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
 
     const executionContext = buildIsolatedEmployeeTaskExecutionContext(task);
 
-    const atomicResult = await store.acceptTaskAtomically({
+    const previous = task.originSessionRef ? await store.findConversation(task) : null;
+    const atomicResult = previous ? await appendCompletedTurn(previous, {
+      receipt: { orgId: cred.orgId, issuer: cred.issuer, subject: cred.subject, op: "create_task",
+        requestId: cleanRequestId, taskId: previous.taskId, payloadDigest: cleanDigest },
+      taskId: previous.taskId, taskText: task.taskText, reuseRefs: cleanReuseRefs,
+      reuseRefSnapshots: priorTurns.length ? [] : reuseRefSnapshots,
+      ...(isolationBinding ? { isolationBinding } : {}),
+      beforeCommitHook: options.beforeTaskCommit,
+    }) : await store.acceptTaskAtomically({
       task,
       receipt: {
         orgId: cred.orgId,
@@ -791,16 +800,17 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
           "requestId was already used with a different payloadDigest.",
         );
       }
+      assertCurrentReceipt(atomicResult.task, atomicResult.receipt.runGeneration);
       tasksById.set(atomicResult.task.taskId, atomicResult.task);
       return {
         httpStatus: 200 as const,
         body: {
           scope: toScopeEnvelope(cred),
           taskId: atomicResult.task.taskId,
-          requestId: atomicResult.task.requestId,
+          requestId: atomicResult.receipt.requestId,
           status: atomicResult.task.status,
           acceptedAt: atomicResult.task.acceptedAt,
-          runGeneration: atomicResult.task.runGeneration,
+          runGeneration: atomicResult.receipt.runGeneration,
           resultVersion: atomicResult.task.resultVersion,
           idempotentReplay: true,
         },
@@ -826,7 +836,7 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
       body: {
         scope: toScopeEnvelope(cred),
         taskId: atomicResult.task.taskId,
-        requestId: atomicResult.task.requestId,
+        requestId: atomicResult.receipt.requestId,
         status: atomicResult.task.status,
         acceptedAt: atomicResult.task.acceptedAt,
         runGeneration: atomicResult.task.runGeneration,
@@ -845,6 +855,12 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
     return task;
   }
 
+  function assertCurrentReceipt(task: EmployeeExpertTaskRecord, generation: number) {
+    if (task.runGeneration !== generation) {
+      throw new EmployeeExpertsError("EXPERT_TASK_STATE_CONFLICT", "A later turn has superseded this request.");
+    }
+  }
+
   async function getTaskByRequest(input: { bearerToken: string | null; orgId: string; requestId: string }) {
     const cred = await authenticate(input.bearerToken, input.orgId);
     if (!isNonEmptyString(input.requestId)) {
@@ -861,14 +877,15 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
       throw new EmployeeExpertsError("EXPERT_TASK_NOT_FOUND", "Task request does not exist or is not accessible.");
     }
     const task = await requireVisibleTask(receipt.taskId, cred);
+    assertCurrentReceipt(task, receipt.runGeneration);
     return {
       scope: toScopeEnvelope(cred),
       taskId: task.taskId,
-      requestId: task.requestId,
+      requestId: receipt.requestId,
       status: task.status,
       acceptedAt: task.acceptedAt,
       runId: task.runId,
-      runGeneration: task.runGeneration,
+      runGeneration: receipt.runGeneration,
       resultVersion: task.resultVersion,
     };
   }
@@ -907,6 +924,38 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
       sources: task.sources,
       artifacts: task.artifacts,
     };
+  }
+
+  async function appendCompletedTurn(task: EmployeeExpertTaskRecord,
+    input: Parameters<EmployeeExpertsStore["createFollowupAtomically"]>[0]) {
+    if (task.status !== "completed" || task.cancelRequested) {
+      throw new EmployeeExpertsError("EXPERT_TASK_STATE_CONFLICT", "The previous turn has not completed.");
+    }
+    const generation = task.runGeneration;
+    const intents = await store.listDispatchIntents(task.taskId);
+    const previous = intents.find(i => i.runGeneration === generation && i.kind !== "cancel");
+    const binding = intents.find(i => i.kind === "initial")?.payload.isolationBinding;
+    if ((binding || input.isolationBinding) && (!isEmployeeExpertIsolationBinding(binding)
+      || !employeeExpertIsolationBindingsEqual(binding, input.isolationBinding ?? null))) {
+      throw new EmployeeExpertsError("EXPERT_ISOLATION_UNVERIFIED", "The task isolation binding has changed.");
+    }
+    if (!previous || typeof previous.payload.taskText !== "string") {
+      throw new EmployeeExpertsError("EXPERT_TASK_STATE_CONFLICT", "Missing previous turn.");
+    }
+    // Only carry server-generated turn summaries. File references require fresh authorization.
+    const history: ReadOnlyReuseRefSnapshot[] = Array.isArray(previous.payload.reuseRefSnapshots)
+      ? previous.payload.reuseRefSnapshots.filter(ref => typeof ref?.refId === "string"
+        && ref.refId.startsWith("dsh-turn:") && ref.readOnly === true
+        && ref.sourceAttribution === "Earlier turn in this conversation, oldest first").slice(-5) : [];
+    const summary = (task.result as { summary?: unknown } | null)?.summary;
+    history.push({
+      refId: `dsh-turn:${task.taskId}:${generation}`, readOnly: true,
+      sourceAttribution: "Earlier turn in this conversation, oldest first",
+      contentSnapshot: JSON.stringify({ user: previous.payload.taskText.slice(0, 500),
+        assistant: typeof summary === "string" ? summary.slice(0, 500) : "" }),
+    });
+    return store.createFollowupAtomically({ ...input, expectedGeneration: generation,
+      reuseRefSnapshots: [...history, ...(input.reuseRefSnapshots ?? [])] });
   }
 
   async function createFollowup(input: {
@@ -1004,7 +1053,7 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
       };
     }
 
-    if (TERMINAL_TASK_STATUSES.has(task.status)) {
+    if (task.status !== "completed" && TERMINAL_TASK_STATUSES.has(task.status)) {
       throw new EmployeeExpertsError("EXPERT_TASK_STATE_CONFLICT", "Cannot submit a followup to a terminal task.");
     }
 
@@ -1042,7 +1091,8 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
       });
     }
 
-    const atomic = await store.createFollowupAtomically({
+    const append = task.status === "completed" ? appendCompletedTurn.bind(null, task) : store.createFollowupAtomically.bind(store);
+    const atomic = await append({
       taskId: task.taskId,
       receipt: {
         ...followupKey,
