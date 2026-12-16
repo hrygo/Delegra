@@ -8,9 +8,11 @@ export function createEmployeeDeliverables(db: Db, storage: StorageService) {
     const refs = (result as { artifacts?: unknown } | null)?.artifacts;
     if (!Array.isArray(refs) || !runId) return [];
     const ids = refs.flatMap(item => {
-      const match = typeof item?.ref === "string"
-        ? /^deliverable:([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.exec(item.ref) : null;
-      return match ? [match[1]] : [];
+      if (typeof item?.ref !== "string") return [];
+      // A typed attachment can carry the receipt ID without the deliverable prefix.
+      const match = /^(deliverable:)?([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.exec(item.ref);
+      if (!match || (!match[1] && item.kind !== "attachment")) return [];
+      return [match[2]!.toLowerCase()];
     }).slice(0, 50);
     if (!ids.length || (requested && !ids.includes(requested))) return [];
     const files = await db.select({
