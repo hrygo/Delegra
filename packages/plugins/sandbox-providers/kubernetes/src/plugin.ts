@@ -31,6 +31,7 @@ import { buildJobManifest } from "./pod-spec-builder.js";
 import {
   buildSandboxCrManifest,
   resolvePodSizing,
+  SANDBOX_WORKSPACE_CWD,
   type ExpertResourceProfileName,
 } from "./sandbox-cr-builder.js";
 import { ensureTenant } from "./tenant-orchestrator.js";
@@ -64,6 +65,7 @@ import {
 import { performSyncIn, performSyncOut, type PodStreamExec } from "./file-sync.js";
 import { checkLeaseResumable, destroyLeaseResources } from "./lease-lifecycle.js";
 import { confirmLeaseTermination } from "./lease-termination.js";
+import { changeSandboxState } from "./stop-lease.js";
 import {
   appendNetworkEgressDenyHint,
   createScopedNetworkEgressPolicyOrReleaseWorkload,
@@ -673,7 +675,7 @@ const plugin = definePlugin({
         expectedPlatformDigest: resolvedImage.expectedPlatformDigest,
         resourceProfile: sizing.profile,
         nodeArch: config.nodeArch,
-        priorityClassName: priorityClassName ?? null,
+        ...(priorityClassName ? { priorityClassName } : {}),
         sandboxClaimName: jobName,
         poolHit: claimReady.poolHit,
         zeroTrustMode: Boolean(config.expertZeroTrust?.enabled),
@@ -699,6 +701,7 @@ const plugin = definePlugin({
           apiVersion: config.sandboxApiVersion,
           namespace,
           sandboxName: jobName,
+          retainWorkspace: effectiveAdapterType === "paperclip_runner",
           adapterType: effectiveAdapterType,
           image: resolvedImage.image,
           envSecretName: secretName,
@@ -821,6 +824,7 @@ const plugin = definePlugin({
       secretName,
       phase: "Pending",
       backend: config.backend,
+      ...(isSandboxCrBackend ? { remoteCwd: SANDBOX_WORKSPACE_CWD } : {}),
       ...(isSandboxCrBackend ? { sandboxApiVersion: config.sandboxApiVersion } : {}),
       scopedNetworkPolicyName,
       scopedNetworkEgress,
@@ -829,7 +833,7 @@ const plugin = definePlugin({
       expectedPlatformDigest: resolvedImage.expectedPlatformDigest,
       resourceProfile: sizing.profile,
       nodeArch: config.nodeArch,
-      priorityClassName: priorityClassName ?? null,
+      ...(priorityClassName ? { priorityClassName } : {}),
       zeroTrustMode: Boolean(config.expertZeroTrust?.enabled),
       dataClassification: params.dataClassification,
       runtimeEvidence,
@@ -841,7 +845,11 @@ const plugin = definePlugin({
 
     return {
       providerLeaseId: jobName,
-      metadata: leaseMetadata as unknown as Record<string, unknown>,
+      metadata: {
+        ...leaseMetadata,
+        ...(isSandboxCrBackend && effectiveAdapterType === "paperclip_runner"
+          ? { retainedWorkspaceRunId: params.runId } : {}),
+      },
     };
   },
 
@@ -871,6 +879,14 @@ const plugin = definePlugin({
     });
     const clients = makeKubeClients(kc);
 
+    const retainedRun = params.leaseMetadata?.retainedWorkspaceRunId;
+    if (leaseBackend === "sandbox-cr" && typeof retainedRun === "string" && !params.leaseMetadata?.sandboxClaimName) {
+      await changeSandboxState(clients, {
+        namespace, providerLeaseId: params.providerLeaseId, companyId: params.companyId,
+        runId: retainedRun, sandboxApiVersion,
+        podName: typeof params.leaseMetadata?.podName === "string" ? params.leaseMetadata.podName : null,
+      }, "resume");
+    }
     const check = await checkLeaseResumable(clients, {
       namespace,
       name: params.providerLeaseId,
@@ -904,6 +920,8 @@ const plugin = definePlugin({
     const leaseMetadata: KubernetesLeaseMetadata = {
       namespace,
       jobName: params.providerLeaseId,
+      ...(typeof params.leaseMetadata?.remoteCwd === "string"
+        ? { remoteCwd: params.leaseMetadata.remoteCwd } : {}),
       podName: check.podName,
       secretName,
       phase: check.phase,
@@ -931,6 +949,7 @@ const plugin = definePlugin({
       providerLeaseId: params.providerLeaseId,
       metadata: {
         ...leaseMetadata,
+        ...(typeof retainedRun === "string" ? { retainedWorkspaceRunId: retainedRun } : {}),
         resumedLease: true,
       } as unknown as Record<string, unknown>,
     };
@@ -939,13 +958,17 @@ const plugin = definePlugin({
   async onEnvironmentRealizeWorkspace(
     params: PluginEnvironmentRealizeWorkspaceParams,
   ): Promise<PluginEnvironmentRealizeWorkspaceResult> {
-    // The agent pod already has /workspace mounted as an emptyDir at pod
-    // scheduling time (see pod-spec-builder). Nothing to provision here —
-    // we just hand back the cwd. Honor a caller-supplied remotePath if set.
+    // Fresh Sandbox pods prepare an agent-owned child of the fsGroup volume.
+    // Keep explicit paths and previously recorded roots for exact-lease resume.
+    const previousCwd = params.lease.metadata?.remoteCwd;
+    const config = kubernetesProviderConfigSchema.parse(params.config);
     const cwd =
       params.workspace.remotePath && params.workspace.remotePath.trim().length > 0
         ? params.workspace.remotePath.trim()
-        : "/workspace";
+        : typeof previousCwd === "string" && previousCwd.trim().length > 0
+          ? previousCwd.trim()
+          : config.backend === "sandbox-cr" && !params.lease.metadata?.sandboxClaimName
+            ? SANDBOX_WORKSPACE_CWD : "/workspace";
     return {
       cwd,
       metadata: {
@@ -955,9 +978,12 @@ const plugin = definePlugin({
     };
   },
 
+  onEnvironmentStopLease: stopKubernetesLease,
+
   async onEnvironmentReleaseLease(
     params: PluginEnvironmentReleaseLeaseParams,
   ): Promise<PluginEnvironmentTerminationReceipt | void> {
+    if (params.resourceDisposition === "stop_and_retain") return stopKubernetesLease(params);
     if (!params.providerLeaseId) return;
     const config = kubernetesProviderConfigSchema.parse(params.config);
     const namespace =
@@ -1505,5 +1531,27 @@ const plugin = definePlugin({
     });
   },
 });
+
+async function stopKubernetesLease(params: PluginEnvironmentReleaseLeaseParams): Promise<PluginEnvironmentTerminationReceipt> {
+  const name = params.providerLeaseId;
+  const meta = params.leaseMetadata;
+  const config = kubernetesProviderConfigSchema.parse(params.config);
+  if (!name || !meta || meta.sandboxClaimName || (meta.backend ?? config.backend) !== "sandbox-cr" ||
+      typeof meta.namespace !== "string" || meta.jobName !== name) {
+    throw new Error("Stop and retain requires an exact non-pool Sandbox allocation");
+  }
+  const clients = makeKubeClients(createKubeConfig({inCluster: config.inCluster, kubeconfig: config.kubeconfig}));
+  const receipt = await changeSandboxState(clients, {
+    namespace: meta.namespace, providerLeaseId: name, companyId: params.companyId,
+    runId: typeof meta.retainedWorkspaceRunId === "string" ? meta.retainedWorkspaceRunId : "",
+    sandboxApiVersion: resolveSandboxApiVersion(config, meta),
+    podName: typeof meta.podName === "string" ? meta.podName : null,
+  }, "stop");
+  if (!receipt) throw new Error("Missing Kubernetes stop receipt");
+  readySandboxesByLease.delete(name);
+  uploadInterceptorsByLease.delete(name);
+  pendingLeaseTokensByLease.delete(name);
+  return receipt;
+}
 
 export default plugin;

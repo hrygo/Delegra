@@ -19,6 +19,10 @@ metadata:
     app.kubernetes.io/name: paperclip-server
     app.kubernetes.io/part-of: delegra-control-plane
 rules:
+  # Verify the retained workspace before suspending or resuming a Sandbox.
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list"]
   # Lazy per-company tenant namespace reconciliation (SSA) and sandbox Pod lifecycle.
   - apiGroups: [""]
     resources:

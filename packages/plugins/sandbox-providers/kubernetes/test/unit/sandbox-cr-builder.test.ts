@@ -76,7 +76,7 @@ describe("buildSandboxCrManifest", () => {
       "--",
       "/bin/sh",
       "-c",
-      "sleep infinity",
+      "mkdir -p /workspace/work && chmod 00755 /workspace/work && exec sleep infinity",
     ]);
   });
 

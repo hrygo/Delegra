@@ -109,6 +109,7 @@ import {
   type DeploymentMode,
 } from "@paperclipai/shared";
 import type { InspectDatabaseBackupHealthOptions } from "./services/database-backup-health.js";
+import { createEmployeeDeliverables } from "./services/employee-deliverables.js";
 import type { StorageService } from "./storage/types.js";
 import { httpLogger, errorHandler } from "./middleware/index.js";
 import { skillAccessRequestContext } from "./services/skill-access.js";
@@ -801,6 +802,7 @@ export async function createApp(
   app.use(
     employeeExpertsRoutes({
       service: employeeExperts,
+      deliverables: createEmployeeDeliverables(db, opts.storageService),
       tokenExchange: employeeTokenExchange,
     }),
   );

@@ -156,7 +156,9 @@ Every agent pod is:
 
 - non-root (`runAsUser: 1000`, `runAsGroup: 1000`, `runAsNonRoot: true`)
 - drops ALL Linux capabilities, `allowPrivilegeEscalation: false`
-- `readOnlyRootFilesystem: true` with explicit `emptyDir` mounts for `/workspace`, `/home/paperclip`, `/home/paperclip/.cache`, `/tmp`
+- Cold Sandbox CRs for `paperclip_runner` use one ReadWriteOnce claim for `/workspace`. Configure a default StorageClass and grant the provider get/list access to PVCs and update access to Sandboxes. The controller must support volumeClaimTemplates and suspension. Test PVC ownership, retention during suspension and deletion after final teardown before rollout.
+- Stop and retain waits for the backing Pod to disappear and checks the bound workspace claim. Older emptyDir workspaces require manual recovery. Jobs and warm claims do not support this operation.
+- The root filesystem is read-only. Home, cache and temporary directories remain ephemeral.
 - `seccompProfile: RuntimeDefault`
 - Tini as PID 1 (reaps zombies, forwards signals)
 - `fsGroupChangePolicy: OnRootMismatch` (fast PVC startup; openclaw-operator lesson)

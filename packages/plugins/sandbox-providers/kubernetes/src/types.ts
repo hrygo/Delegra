@@ -31,7 +31,7 @@ export const kubernetesProviderConfigSchema = z
       .optional(),
 
     nodeArch: z.enum(["arm64", "amd64", "any"]).default("any"),
-    priorityClassName: z.string().min(1).optional(),
+    priorityClassName: z.string().min(1).nullish().transform(value => value ?? undefined),
     runtimeClassName: z.string().optional(),
     sandboxApiVersion: z
       .enum(["agents.x-k8s.io/v1alpha1", "agents.x-k8s.io/v1beta1"])
@@ -148,6 +148,7 @@ export interface KubernetesLeaseMetadata {
   expectedPlatformDigest?: string | null;
   resourceProfile?: ExpertResourceProfileName;
   nodeArch?: "arm64" | "amd64" | "any";
+  remoteCwd?: string;
   priorityClassName?: string | null;
   sandboxClaimName?: string | null;
   poolHit?: boolean;
