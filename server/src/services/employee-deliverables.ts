@@ -5,6 +5,7 @@ import type { StorageService } from "../storage/types.js";
 
 export function createEmployeeDeliverables(db: Db, storage: StorageService) {
   return async function deliverables(orgId: string, runId: string, result: unknown, requested?: string) {
+    requested = requested?.toLowerCase();
     const refs = (result as { artifacts?: unknown } | null)?.artifacts;
     if (!Array.isArray(refs) || !runId) return [];
     const ids = refs.flatMap(item => {

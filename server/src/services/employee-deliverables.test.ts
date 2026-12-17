@@ -23,7 +23,7 @@ it.each([{ kind: "attachment", ref: id }, { kind: "file", ref: "deliverable:" + 
     const result = { artifacts: [artifact] };
     expect(await read("org", "run", result)).toMatchObject([{ id, label: "answer.txt", byteSize: 6, downloadable: true }]);
     expect(getObject).not.toHaveBeenCalled();
-    expect(await read("org", "run", result, id)).toMatchObject([{ id, contentBase64: bytes.toString("base64") }]);
+    expect(await read("org", "run", result, id.toUpperCase())).toMatchObject([{ id, contentBase64: bytes.toString("base64") }]);
   },
 );
 
