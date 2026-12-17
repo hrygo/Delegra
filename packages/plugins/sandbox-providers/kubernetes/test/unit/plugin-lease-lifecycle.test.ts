@@ -49,6 +49,28 @@ beforeEach(() => {
   h.clients = {};
 });
 
+describe("stop and retain", () => {
+  it("routes stop-only release through observation without deleting a live legacy sandbox", async () => {
+    const remove = vi.fn();
+    h.clients = { custom: {
+      getNamespacedCustomObject: vi.fn().mockResolvedValue(readySandboxCr("pc-abc-pod")),
+      deleteNamespacedCustomObject: remove,
+    }};
+    await expect(plugin.definition.onEnvironmentReleaseLease!({
+      driverKey: "kubernetes", companyId: "acme", environmentId: "env-1", config: CONFIG,
+      providerLeaseId: "pc-abc", leaseMetadata: leaseMetadata(), resourceDisposition: "stop_and_retain",
+    })).rejects.toThrow();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("confirms an already absent legacy allocation", async () => {
+    await expect(plugin.definition.onEnvironmentStopLease!({
+      driverKey: "kubernetes", companyId: "acme", environmentId: "env-1", config: CONFIG,
+      providerLeaseId: "pc-abc", leaseMetadata: leaseMetadata(), resourceDisposition: "stop_and_retain",
+    })).resolves.toEqual({ providerLeaseId: "pc-abc", state: "destroyed" });
+  });
+});
+
 describe("onEnvironmentResumeLease", () => {
   it("is implemented (Daytona feature parity)", () => {
     expect(plugin.definition.onEnvironmentResumeLease).toBeTypeOf("function");

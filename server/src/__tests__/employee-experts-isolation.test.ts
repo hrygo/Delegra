@@ -100,7 +100,7 @@ describe("Delegra #96: per-task runner isolation, runGeneration fencing, read-on
     expect(updated.result).toBeNull();
     Object.assign(updated, { status: "completed", result: { summary: "updated" } });
     const third = await svc.createTask({ ...request, requestId: "third", payloadDigest: "sha256:third",
-      taskText: "Which project and current budget?" });
+      reuseRefs: ["dsh-turn:" + source.taskId + ":2"], taskText: "Which project and current budget?" });
     expect(third.body).toMatchObject({ taskId: source.taskId, runGeneration: 3 });
     const current = (await read(third.body.taskId))!;
     const [, , dispatch] = await store.listDispatchIntents(current.taskId);

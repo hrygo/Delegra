@@ -11,6 +11,7 @@ import {
 export const EMPLOYEE_EXPERTS_API_PREFIX = "/api/v1/employee";
 
 export interface EmployeeExpertsRoutesOptions {
+  deliverables?: ReturnType<typeof import("../services/employee-deliverables.js").createEmployeeDeliverables>;
   service: EmployeeExpertsService;
   tokenExchange?: EmployeeTokenExchangeService;
 }
@@ -175,6 +176,18 @@ export function employeeExpertsRoutes(options: EmployeeExpertsRoutesOptions) {
         orgId: queryString(req, "orgId"),
         taskId: req.params.taskId ?? "",
       });
+      const requested = queryString(req, "attachmentId");
+      if (options.deliverables && result.status === "completed" && result.runId) {
+        const files = await options.deliverables(queryString(req, "orgId"), result.runId, result.result, requested);
+        if (requested && !files.length) {
+          res.sendStatus(404);
+          return;
+        }
+        result.artifacts = [...result.artifacts.filter(item => !files.some(file => file.id === item.id)), ...files];
+      } else if (requested) {
+        res.sendStatus(404);
+        return;
+      }
       res.status(200).json(result);
     } catch (error) {
       sendError(res, error);

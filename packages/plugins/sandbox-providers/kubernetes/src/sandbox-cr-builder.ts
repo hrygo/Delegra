@@ -19,6 +19,9 @@
 export type ExpertResourceProfileName = "light" | "build" | "browser" | "office" | "load";
 
 export const DEFAULT_SANDBOX_DNS_NDOTS = 2;
+// Kubelet makes the fsGroup volume root setgid. Use an agent-owned child
+// without inherited special bits so exported source directories stay portable.
+export const SANDBOX_WORKSPACE_CWD = "/workspace/work";
 
 export interface ResolvedPodSizing {
   profile: ExpertResourceProfileName;
@@ -104,6 +107,7 @@ export function resolvePodSizing(
 }
 
 export interface BuildSandboxCrManifestInput {
+  retainWorkspace?: boolean;
   apiVersion?: "agents.x-k8s.io/v1alpha1" | "agents.x-k8s.io/v1beta1";
   namespace: string;
   sandboxName: string;
@@ -148,7 +152,7 @@ export function buildSandboxCrManifest(
     { name: "tmp", mountPath: "/tmp" },
   ];
   const volumes: Array<Record<string, unknown>> = [
-    { name: "workspace", emptyDir: { sizeLimit: input.workspaceSizeLimit ?? "8Gi" } },
+    ...(input.retainWorkspace ? [] : [{ name: "workspace", emptyDir: { sizeLimit: input.workspaceSizeLimit ?? "8Gi" } }]),
     { name: "home", emptyDir: { sizeLimit: "1Gi" } },
     { name: "cache", emptyDir: { sizeLimit: "1Gi" } },
     { name: "tmp", emptyDir: { sizeLimit: input.tmpSizeLimit ?? "2Gi" } },
@@ -170,6 +174,15 @@ export function buildSandboxCrManifest(
       // explicit delete.
     },
     spec: {
+      ...(input.retainWorkspace ? {
+        volumeClaimTemplates: [{
+          metadata: { name: "workspace" },
+          spec: {
+            accessModes: ["ReadWriteOnce"],
+            resources: { requests: { storage: input.workspaceSizeLimit ?? "8Gi" } },
+          },
+        }],
+      } : {}),
       podTemplate: {
         metadata: {
           labels: podLabels,
@@ -229,7 +242,7 @@ export function buildSandboxCrManifest(
                 "--",
                 "/bin/sh",
                 "-c",
-                "sleep infinity",
+                `mkdir -p ${SANDBOX_WORKSPACE_CWD} && chmod 00755 ${SANDBOX_WORKSPACE_CWD} && exec sleep infinity`,
               ],
               // HOME must point at a writable mount; the image's default
               // HOME=/home/node is inside the readOnly root filesystem.
