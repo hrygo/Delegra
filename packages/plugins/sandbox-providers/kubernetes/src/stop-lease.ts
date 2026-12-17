@@ -91,10 +91,19 @@ export async function changeSandboxState(
     }
     // On restart there may no longer be a Pod to supply the claim name.
     if (!claimName) {
-      const claims = await clients.core.listNamespacedPersistentVolumeClaim({namespace});
-      const owned = claims.items.filter(c => c.metadata?.ownerReferences?.some(o => o.uid === uid));
-      if (owned.length !== 1 || !owned[0]?.metadata?.name) throw new Error("Missing unique workspace claim");
-      claimName = owned[0].metadata.name;
+      let cursor: string | undefined;
+      do {
+        const page = await clients.core.listNamespacedPersistentVolumeClaim({
+          namespace, limit: 200, _continue: cursor,
+        });
+        for (const item of page.items) {
+          if (!item.metadata?.ownerReferences?.some(owner => owner.uid === uid)) continue;
+          if (claimName || !item.metadata.name) throw new Error("Missing unique workspace claim");
+          claimName = item.metadata.name;
+        }
+        cursor = page.metadata?._continue;
+      } while (cursor);
+      if (!claimName) throw new Error("Missing unique workspace claim");
     }
     const claim = await clients.core.readNamespacedPersistentVolumeClaim({namespace,name:claimName});
     if (!claim.metadata?.uid || claim.metadata.deletionTimestamp || claim.status?.phase !== "Bound" ||
@@ -102,19 +111,19 @@ export async function changeSandboxState(
       throw new Error("Workspace claim is not bound to this sandbox");
     }
     claimUid = claim.metadata.uid;
-    if (!matches(sandbox)) {
-      if (requested) throw new Error("Kubernetes sandbox state change was not applied");
+    if (matches(sandbox)) {
+      if (!stop) return undefined;
+      if (pods.length === 0) return {providerLeaseId:name, state:"stopped"};
+    } else if (!requested) {
       // PUT carries resourceVersion, so a competing update cannot be overwritten.
       await clients.custom.replaceNamespacedCustomObject({...target, body:{
         ...sandbox, spec:{...sandbox.spec,...desired},
       }});
       requested = true;
-    } else if (!stop) {
-      return undefined;
-    } else if (pods.length === 0) {
-      return {providerLeaseId:name, state:"stopped"};
     }
-    await delay(input.pollMs ?? 500);
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await delay(Math.min(input.pollMs ?? 500, remaining));
   } while (Date.now() < deadline);
-  throw new Error("Kubernetes sandbox stop unconfirmed");
+  throw new Error(`Kubernetes sandbox ${action} unconfirmed`);
 }
