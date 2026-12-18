@@ -23,6 +23,7 @@ export interface TaskChatIssueBrief {
   author: "human" | "agent";
   /** Creating agent's name, shown in the agent-side avatar header. */
   authorName?: string;
+  privateExpertViewer?: boolean;
   /** Creating agent's assigned icon (AgentIconName) for the avatar header. */
   agentIcon?: string | null;
   agent?: AvatarAgent;
@@ -119,6 +120,11 @@ export function TaskChatDescriptionBubble({ brief }: TaskChatDescriptionBubblePr
       data-testid="task-chat-description-bubble"
       data-author={brief.author}
     >
+      {isHuman && brief.authorName ? (
+        <span className="max-w-full truncate px-1 text-sm font-medium text-muted-foreground">
+          {brief.authorName}
+        </span>
+      ) : null}
       {!isHuman && brief.authorName ? (
         <span className="flex items-center gap-2 px-1">
           <AgentAvatar agent={brief.agent} name={brief.authorName} size={24} />

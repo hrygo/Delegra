@@ -597,6 +597,7 @@ export function createPgEmployeeExpertRunnerBridge(deps: {
           id: nativeIssueId,
           title: `Private expert task ${task.taskId}`,
           description: task.taskText,
+          createdByUserId: task.responsibleUserId,
           status: "todo",
           assigneeAgentId: task.expertId,
           visibility: "private",

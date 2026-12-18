@@ -1057,11 +1057,12 @@ export function TaskChatThread(props: TaskChatThreadProps) {
     }
     return deferred;
   }, [issueId, runs, projectedComments, linkedRunMetaById, interactions, compactTranscriptDeferral, slowSettledTranscriptRunIds, openedAt]);
-  const transcriptRuns = useMemo(() => runs.filter(run =>
+  // Viewing a private expert task does not grant access to its execution logs.
+  const transcriptRuns = useMemo(() => issueBrief?.privateExpertViewer ? [] : runs.filter(run =>
     !deferredTranscriptRunIds.has(run.id) &&
     !(props.compactHistory && !conversationMode && props.onExpandHistory && !scrollNavigation.hash &&
       initialHistoryPending && isTerminalRunStatus(run.status) && !requestedTranscripts.current.ids.has(run.id)),
-  ), [issueId, runs, deferredTranscriptRunIds, props.compactHistory, conversationMode, props.onExpandHistory, scrollNavigation.hash, initialHistoryPending]);
+  ), [issueBrief?.privateExpertViewer, issueId, runs, deferredTranscriptRunIds, props.compactHistory, conversationMode, props.onExpandHistory, scrollNavigation.hash, initialHistoryPending]);
   useLayoutEffect(() => {
     for (const run of transcriptRuns) requestedTranscripts.current.ids.add(run.id);
   }, [transcriptRuns]);
@@ -3289,15 +3290,18 @@ export function TaskChatThread(props: TaskChatThreadProps) {
   useEffect(() => {
     recordIssueDetailReadiness({ plan: !planLoading, transcripts: !transcriptHistoryPending, history: !historyPending });
   }, [issueId, planLoading, transcriptHistoryPending, historyPending]);
-  const historyError =
-    initialHistoryError ||
-    planError ||
-    runs.some((run) =>
+  const transcriptError = runs.some((run) =>
       run.runtimeMode === "native"
         ? nativeTranscriptErrorsByRun.has(run.id) &&
           (logTranscriptByRun.get(run.id)?.length ?? 0) === 0
         : Boolean(logErrorsByRun?.has(run.id)),
     );
+  const missingHistory = [
+    initialHistoryError && "task history",
+    planError && "the task plan",
+    transcriptError && "run transcripts",
+  ].filter(Boolean);
+  const historyError = missingHistory.length > 0;
   const historyKey = conversationMode && draftKey ? draftKey : issueId;
   const [revealedHistoryKey, setRevealedHistoryKey] = useState<string | null | undefined>(undefined);
   const revealCachedHeader = connectionStatus !== "online" && Boolean(threadHeader);
@@ -3430,7 +3434,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
                   role="status"
                   className="absolute inset-x-0 top-0 z-20 mx-auto flex w-full max-w-(--tc-shell-max-w) items-center gap-2 border border-border bg-background px-4 py-2 text-sm text-muted-foreground"
                 >
-                  {historyError ? "Some task history could not be loaded." : "Some task history is still loading."}
+                  {historyError ? `Could not load ${missingHistory.join(", ")}.` : "Some task history is still loading."}
                   {historyError ? (
                     <Button variant="ghost" size="sm" onClick={retryHistory}>
                       Retry
