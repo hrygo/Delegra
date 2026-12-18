@@ -6423,6 +6423,49 @@ export function companySkillService(db: Db, options: { actor?: AuthorizationActo
     return out;
   }
 
+  async function installNacos(
+    companyId: string,
+    pack: import("./nacos-skills.js").NacosPackage,
+    expectedVersionId: string | null,
+    publication: SkillContentPublication,
+  ) {
+    const [skill] = readInlineSkillImports(companyId, pack.contents);
+    if (!skill || skill.name !== pack.name || !skill.description || !skill.slug ||
+      skill.trustLevel === "scripts_executables") {
+      throw unprocessable("Expected a matching skill name, description and no executable scripts.");
+    }
+    const existing = await getByKey(companyId, pack.key);
+    if ((existing?.currentVersionId ?? null) !== expectedVersionId ||
+      (existing && (!expectedVersionId || existing.sourceType !== "managed" ||
+        existing.metadata?.nacosName !== pack.name || existing.slug !== skill.slug))) {
+      throw conflict("Skill changed or belongs to a different source. Refresh before installing.");
+    }
+    skill.key = pack.key;
+    skill.sourceType = "managed";
+    skill.sourceLocator = null;
+    skill.sourceRef = pack.version;
+    skill.metadata = { sourceKind: "managed", nacosName: pack.name, nacosNamespaceId: pack.namespaceId, nacosSha256: pack.sha256 };
+    const files = skill.fileInventory.map(entry => {
+      const content = pack.contents[entry.path];
+      if (content === undefined) throw unprocessable("Invalid package path");
+      return { ...entry, content };
+    });
+    const [saved] = await upsertImportedSkills(companyId, [skill], db, {
+      snapshots: new Map([[pack.key, files]]),
+      bases: existing ? new Map([[pack.key, existing]]) : undefined,
+      publication: {
+        ...publication, expectedVersionId, reuseCurrentVersion: false, label: "Nacos " + pack.version,
+        validate: async tx => {
+          const collisions = await tx.select({ id: companySkills.id }).from(companySkills)
+            .where(and(eq(companySkills.companyId, companyId), eq(companySkills.slug, skill.slug)));
+          if (collisions.some(row => row.id !== existing?.id)) throw conflict("Skill name already in use.");
+          await publication.validate?.(tx);
+        },
+      },
+    });
+    return saved!;
+  }
+
   async function upsertImportedSkills(
     companyId: string,
     imported: ImportedSkill[],
@@ -6505,7 +6548,7 @@ export function companySkillService(db: Db, options: { actor?: AuthorizationActo
         const candidate = await managedContent.prepare(companyId, files);
         const saved = existing
           ? await managedContent.publish(existing, candidate, values, { type: "system" }, {
-            ...options.publication, reuseCurrentVersion: true, validate: async tx => {
+            ...options.publication, reuseCurrentVersion: options.publication?.reuseCurrentVersion ?? true, validate: async tx => {
               await visibility(tx).assertSkill(companyId, existing.id);
               await options.publication?.validate?.(tx);
             },
@@ -7600,6 +7643,7 @@ export function companySkillService(db: Db, options: { actor?: AuthorizationActo
     installFromCatalog,
     browseProjectWorkspace,
     scanProjectWorkspaces,
+    installNacos,
     importPackageFiles,
     auditSkill,
     installUpdate,

@@ -170,6 +170,8 @@ export function bytesToPortableFileEntry(pathValue: string, bytes: Uint8Array): 
 // the limits are parameterizable so the guard can be exercised in tests without
 // allocating hundreds of megabytes.
 export interface ReadZipArchiveLimits {
+  /** Accept streaming writers such as Java ZipOutputStream for bounded skill packages. */
+  skillPackage?: boolean;
   maxEntryDecompressedBytes: number;
   maxTotalDecompressedBytes: number;
 }
@@ -215,6 +217,18 @@ export async function readZipArchive(
   const { maxEntryDecompressedBytes, maxTotalDecompressedBytes } = limits;
   const bytes = source instanceof Uint8Array ? source : new Uint8Array(source);
   const entries: Array<{ path: string; body: CompanyPortabilityFileEntry }> = [];
+  const descriptors = new Map<number, number>();
+  if (limits.skillPackage) {
+    const end = findEndOfCentralDirectoryOffset(bytes);
+    if (end < 0 || readUint16(bytes, end + 10) > 512) throw new Error("Invalid skill archive");
+    validateCentralDirectory(bytes, end, readUint16(bytes, end + 10));
+    for (let cursor = readUint32(bytes, end + 16); cursor < end;) {
+      const local = readUint32(bytes, cursor + 42);
+      if (descriptors.has(local)) throw new Error("Duplicate local entry");
+      descriptors.set(local, cursor);
+      cursor += 46 + readUint16(bytes, cursor + 28) + readUint16(bytes, cursor + 30) + readUint16(bytes, cursor + 32);
+    }
+  }
   let offset = 0;
   // Count every local file header (including directory entries) so the tally can
   // be reconciled against the central directory below; guard total expansion so
@@ -239,11 +253,15 @@ export async function readZipArchive(
 
     const generalPurposeFlag = readUint16(bytes, offset + 6);
     const compressionMethod = readUint16(bytes, offset + 8);
-    const compressedSize = readUint32(bytes, offset + 18);
+    const directory = descriptors.get(offset);
+    const streaming = (generalPurposeFlag & 8) !== 0;
+    if (limits.skillPackage && (directory === undefined || (generalPurposeFlag & 1))) throw new Error("Invalid skill entry");
+    const compressedSize = streaming && directory !== undefined
+      ? readUint32(bytes, directory + 20) : readUint32(bytes, offset + 18);
     const fileNameLength = readUint16(bytes, offset + 26);
     const extraFieldLength = readUint16(bytes, offset + 28);
 
-    if ((generalPurposeFlag & 0x0008) !== 0) {
+    if (streaming && directory === undefined) {
       throw new Error("Unsupported zip archive: data descriptors are not supported.");
     }
 
@@ -256,6 +274,13 @@ export async function readZipArchive(
 
     localHeaderCount += 1;
     const rawArchivePath = textDecoder.decode(bytes.slice(nameOffset, nameOffset + fileNameLength));
+    if (directory !== undefined) {
+      const centralName = strictTextDecoder.decode(bytes.subarray(directory + 46, directory + 46 + readUint16(bytes, directory + 28)));
+      if (centralName !== rawArchivePath || /[\\:\0]|^\/|\/\/|(^|\/)(\.{1,2}|__proto__)(\/|$)/.test(rawArchivePath)
+        || !rawArchivePath || rawArchivePath.length > 512 || compressedSize !== readUint32(bytes, directory + 20)) {
+        throw new Error("Invalid skill archive path or size");
+      }
+    }
     const archivePath = normalizeArchivePath(rawArchivePath);
     const isDirectoryEntry = /\/$/.test(rawArchivePath.replace(/\\/g, "/"));
     if (archivePath && !isDirectoryEntry) {
@@ -273,6 +298,13 @@ export async function readZipArchive(
     }
 
     offset = bodyEnd;
+    if (streaming && directory !== undefined) {
+      if (readUint32(bytes, offset) === 0x08074b50) offset += 4;
+      for (let i = 0; i < 12; i += 4) {
+        if (readUint32(bytes, offset + i) !== readUint32(bytes, directory + 16 + i)) throw new Error("Invalid zip descriptor");
+      }
+      offset += 12;
+    }
   }
 
   // A complete archive always ends with a central directory after its local
