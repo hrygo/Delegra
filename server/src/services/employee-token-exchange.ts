@@ -7,8 +7,8 @@ import {
   type JsonWebKey,
   type KeyObject,
 } from "node:crypto";
-import { and, eq } from "drizzle-orm";
-import { authAccounts, companyMemberships, type Db } from "@paperclipai/db";
+import type { Db } from "@paperclipai/db";
+import { createMembershipResolver, verifiedEmployeeProfile } from "./employee-provisioning.js";
 import { resolvePaperclipInstanceId } from "../home-paths.js";
 import {
   EmployeeExpertsError,
@@ -31,6 +31,7 @@ const DEFAULT_JWKS_CACHE_TTL_MS = 5 * 60 * 1000;
 const CLOCK_SKEW_SECONDS = 30;
 
 export interface EmployeeMembershipResolution {
+  principalId?: string;
   activeOrgIds: string[];
   revoked?: boolean;
   auditAuthorized?: boolean;
@@ -68,6 +69,9 @@ export interface EmployeeTokenExchangeOptions {
     issuer: string;
     subject: string;
     requestedOrgId?: string;
+    exchange?: boolean;
+    profile?: ReturnType<typeof verifiedEmployeeProfile>;
+    claimOrgId?: string;
   }) => Promise<EmployeeMembershipResolution>;
   isPrincipalRevoked?: (input: {
     issuer: string;
@@ -318,6 +322,7 @@ export function createEmployeeTokenExchangeService(options: EmployeeTokenExchang
     subject: string;
     exp: number;
     jti?: string;
+    profile: ReturnType<typeof verifiedEmployeeProfile>;
     claimOrgId?: string;
   }> {
     if (!isConfigured() || !options.resolveJwks) {
@@ -394,7 +399,7 @@ export function createEmployeeTokenExchangeService(options: EmployeeTokenExchang
         ? parsed.claims.company_id.trim()
         : undefined;
 
-    return { issuer, subject, exp, jti, claimOrgId };
+    return { issuer, subject, exp, jti, claimOrgId, profile: verifiedEmployeeProfile(parsed.claims) };
   }
 
   async function exchangeToken(
@@ -450,6 +455,9 @@ export function createEmployeeTokenExchangeService(options: EmployeeTokenExchang
     const membership = await options.resolveEmployeeMembership({
       issuer: iam.issuer,
       subject: iam.subject,
+      exchange: true,
+      profile: iam.profile,
+      claimOrgId: iam.claimOrgId ?? undefined,
       requestedOrgId,
     });
     if (membership.revoked === true) {
@@ -571,6 +579,7 @@ export function createEmployeeTokenExchangeService(options: EmployeeTokenExchang
     }
 
     let activeOrgIds: string[] | undefined;
+    let principalId: string | undefined;
     let auditAuthorized = false;
     if (options.resolveEmployeeMembership) {
       const membership = await options.resolveEmployeeMembership({
@@ -581,6 +590,7 @@ export function createEmployeeTokenExchangeService(options: EmployeeTokenExchang
       if (membership.revoked === true) {
         throw new EmployeeExpertsError("EXPERT_AUTH_REVOKED", "Employee account has been revoked.");
       }
+      principalId = membership.principalId;
       activeOrgIds = membership.activeOrgIds;
       auditAuthorized = membership.auditAuthorized === true;
     }
@@ -592,6 +602,7 @@ export function createEmployeeTokenExchangeService(options: EmployeeTokenExchang
       subject,
       verifiedAt: new Date(nowMs).toISOString(),
       validUntil: new Date(exp * 1000).toISOString(),
+      ...(principalId ? { principalId } : {}),
       ...(activeOrgIds !== undefined ? { activeOrgIds } : {}),
       ...(auditAuthorized ? { auditAuthorized: true } : {}),
     };
@@ -617,45 +628,7 @@ export type EmployeeTokenExchangeService = ReturnType<typeof createEmployeeToken
  * Resolves an enterprise IAM (issuer, subject) principal to active Delegra
  * company memberships using PostgreSQL authAccounts + companyMemberships.
  */
-export function createDbEmployeeMembershipResolver(db: Db) {
-  return async (input: {
-    issuer: string;
-    subject: string;
-    requestedOrgId?: string;
-  }): Promise<EmployeeMembershipResolution> => {
-    const accountRows = await db
-      .select({ userId: authAccounts.userId })
-      .from(authAccounts)
-      .where(
-        and(
-          eq(authAccounts.issuer, input.issuer),
-          eq(authAccounts.accountId, input.subject),
-        ),
-      )
-      .limit(1);
-
-    const principalId = accountRows[0]?.userId ?? input.subject;
-    const memberships = await db
-      .select({
-        companyId: companyMemberships.companyId,
-        membershipRole: companyMemberships.membershipRole,
-      })
-      .from(companyMemberships)
-      .where(
-        and(
-          eq(companyMemberships.principalType, "user"),
-          eq(companyMemberships.principalId, principalId),
-          eq(companyMemberships.status, "active"),
-        ),
-      );
-
-    const activeOrgIds = memberships.map((row) => row.companyId);
-    const auditAuthorized = memberships.some(
-      (row) => row.membershipRole === "owner" || row.membershipRole === "audit",
-    );
-    return { activeOrgIds, auditAuthorized };
-  };
-}
+export const createDbEmployeeMembershipResolver = createMembershipResolver;
 
 export function createProductionEmployeeTokenExchangeService(
   db: Db,
@@ -691,7 +664,10 @@ export function createProductionEmployeeTokenExchangeService(
     expectedTargetAudience: env.DELEGRA_EMPLOYEE_TOKEN_AUDIENCE?.trim() || instanceId,
     expectedResourceRoot: env.DELEGRA_EMPLOYEE_TOKEN_RESOURCE?.trim() || "/api/v1/employee",
     resolveJwks: createEnvJwksResolver(env),
-    resolveEmployeeMembership: createDbEmployeeMembershipResolver(db),
+    resolveEmployeeMembership: createDbEmployeeMembershipResolver(db,
+      env.DELEGRA_IAM_PROVISION_ISSUER?.trim() && env.DELEGRA_IAM_PROVISION_ORG_ID?.trim()
+        ? { issuer: env.DELEGRA_IAM_PROVISION_ISSUER.trim(), orgId: env.DELEGRA_IAM_PROVISION_ORG_ID.trim() }
+        : undefined),
     isPrincipalRevoked: ({ issuer, subject }) =>
       revokedSubjects.has(subject) || revokedSubjects.has(`${issuer}|${subject}`),
   });
