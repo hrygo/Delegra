@@ -1122,6 +1122,19 @@
       "verifiedAt": "2026-12-15",
       "retireWhen": "The accepted stable base supports employees dispatching and reconciling isolated private expert tasks with equivalent authorization, gateway revocation, and cleanup guarantees.",
       "notes": "Refs hrygo/Delegra#116. Private expert dispatch, result reconciliation, Kubernetes environment binding, cancellation cleanup retries and gateway revocation. Scoped followups reuse the private task and record employee comments. Verified typed attachment UUID and deliverable-prefixed downloads, four turns and empty-session recall on K3s. Provider lifecycle tests passed. DSH IAM exchange now provisions viewer accounts with company agent invocation rights and binds private tasks to the local user ID. Organization mapping is configured per issuer. The admin task thread labels the employee request and skips restricted transcripts for non-owners. Employee dispatch tracks queue admission, waits for late runner results and suppresses native status and recovery wakes for private expert turns. Verified three users with two concurrent ephemeral sandboxes. Windows file-sync and embedded PostgreSQL tests remain environment-limited."
+    },
+    {
+      "id": "nacos-company-skills",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "bc3673d1dbc82a5fca21720c9d4debd60c856c1d"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2027-01-18",
+      "verifiedAt": "2026-12-18",
+      "retireWhen": "Upstream supports equivalent company-scoped Nacos discovery, installation and version selection.",
+      "notes": "Nacos 3.x namespace selection, preview digest verification, managed snapshots and agent version selection. Tested discovery and ZIP preview against Nacos 3.3.1. Database and sandbox installation checks pending."
     }
   ],
   "previousStableBases": [
