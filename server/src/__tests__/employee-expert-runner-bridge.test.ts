@@ -88,6 +88,8 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
       if (id === "task_reconcile_failure") throw new Error("One task could not be loaded");
       return findTaskById(id);
     };
+    expect((await store.findTaskById(taskId))?.status).toBe("queued");
+    let ready = false;
     let queryNumber = 0;
     const db = {
       select: () => {
@@ -102,11 +104,12 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
                 runId,
                 runGeneration: 1,
                 runStatus: "succeeded",
-                resultJson: { nativeResult: { summary: "Topology collected." } },
+                finishedAt: new Date(),
+                resultJson: ready ? { nativeResult: { summary: "Topology collected." } } : null,
                 error: null,
               }],
             }),
-            where: async () => query === 1 ? [{
+            where: async () => ready && query === 3 ? [{
               id: "interaction_1",
               title: "Deployment preference",
               summary: null,
@@ -128,6 +131,10 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
       now: FIXED_NOW,
     });
 
+    await bridge.reconcileTerminalRuns();
+    expect(revokeGatewayRun).not.toHaveBeenCalled();
+    expect((await store.findTaskById(taskId))?.result).toBeNull();
+    ready = true;
     await bridge.reconcileTerminalRuns();
     expect(revokeGatewayRun).toHaveBeenCalledExactlyOnceWith(runId, "expired");
 

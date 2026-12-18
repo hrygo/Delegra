@@ -501,7 +501,7 @@ export function createInMemoryEmployeeExpertsStore(): EmployeeExpertsStore {
         leaseExpiresAt: null,
       });
       task.runId = input.runId;
-      task.status = "running";
+      task.status = "queued";
       return true;
     },
     async completeDispatchIntent(input) {
@@ -1076,7 +1076,7 @@ export function createPgEmployeeExpertsStore(db: Db): EmployeeExpertsStore {
 
         const [updatedTask] = await tx
           .update(employeeExpertTasks)
-          .set({ runId: input.runId, status: "running", updatedAt: nowDate })
+          .set({ runId: input.runId, status: "queued", updatedAt: nowDate })
           .where(
             and(
               eq(employeeExpertTasks.taskId, input.taskId),

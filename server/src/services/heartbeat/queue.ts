@@ -5462,6 +5462,7 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
           .select({
             status: issues.status,
             statusVersion: issues.statusVersion,
+            originKind: issues.originKind,
             assigneeAgentId: issues.assigneeAgentId,
           })
           .from(issues)
@@ -5484,8 +5485,13 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
           reason: candidate.reason, contextSnapshot: wakeContext,
         });
         if (onboardingResultReport) completedOnboardingGuard = { assigneeAgentId: candidate.agentId, statuses: ["done"], statusVersion: targetIssue!.statusVersion };
+        // Only the employee dispatch worker can attach a fresh isolation binding.
+        // A native status change must not create an unbound second run.
+        const employeeStatusWake = targetIssue?.originKind === "employee_expert_task" &&
+          candidate.reason === "issue_status_changed";
         if (
           !targetIssue ||
+          employeeStatusWake ||
           (["done", "cancelled"].includes(targetIssue.status) && !onboardingResultReport) ||
           (targetIssue.assigneeAgentId !== candidate.agentId && !nativeReview) ||
           (candidate.reason === "native_completion_review" && !nativeReview)
@@ -5497,7 +5503,9 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
               .set({
                 status: "skipped",
                 finishedAt: new Date(),
-                error: !targetIssue
+                error: employeeStatusWake
+                  ? "Employee expert turns are scheduled by employee dispatch"
+                  : !targetIssue
                   ? "Native status wake target no longer exists"
                   : ["done", "cancelled"].includes(targetIssue.status)
                     ? `Native status wake target is already ${targetIssue.status}`
