@@ -458,6 +458,7 @@ describe("LiveUpdatesProvider issue invalidation", () => {
   it("refreshes inbox failed runs when an issue status changes", () => {
     const invalidations: unknown[] = [];
     const queryClient = {
+      getQueryCache: () => ({ findAll: () => [] }),
       invalidateQueries: (input: unknown) => {
         invalidations.push(input);
       },
