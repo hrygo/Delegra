@@ -166,7 +166,7 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   cache = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } }, // query-error-ok: test harness disables retries for deterministic assertions
   });
   state.adapters = [
     "claude_local",
