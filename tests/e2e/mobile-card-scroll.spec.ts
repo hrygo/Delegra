@@ -24,6 +24,9 @@ async function swipeUp(page: Page, x: number, y: number) {
 for (const surface of ["Chat", "Tasks"]) test(`long mobile approval cards scroll inside ${surface}`, async ({ page, request, browserName }) => {
   test.skip(browserName !== "chromium", "Uses Chromium touch input, not a programmatic scroll.");
   test.setTimeout(75_000);
+  // Keep the live public announcement feed from floating over the mobile
+  // composer and hiding the approval action this test scrolls into view.
+  await page.route("**/api/announcements/current", route => route.fulfill({ json: null }));
   const company = await json(await request.post("/api/companies", { data: { name: `Mobile Card Scroll ${surface} ${Date.now()}` } }));
   const base = `/api/companies/${company.id}`;
   const experimental = await json(await request.get("/api/instance/settings/experimental"));
