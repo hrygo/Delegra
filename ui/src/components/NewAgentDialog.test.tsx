@@ -610,8 +610,11 @@ it("keeps watching after the event check until hire verification completes", asy
   expect(finishing?.disabled).toBe(true);
   connection.agentLifecycleState = "ready";
   connection.agentStatus = "idle";
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 2750)); });
-  expect(document.body.textContent).toContain("Your Dot is connected");
+  await act(async () => {
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Your Dot is connected");
+    }, { timeout: 5000, interval: 50 });
+  });
   await click("Done");
   expect(state.close).toHaveBeenCalledTimes(1);
 });
