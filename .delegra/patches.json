@@ -1215,6 +1215,19 @@
       "verifiedAt": "2026-12-19",
       "retireWhen": "The accepted stable base removes the experimental Cases navigation or prevents stale task-view canonicalization from replacing an in-flight route transition.",
       "notes": "Fixes the v2026.1214.0 CI regression where resolving workspace preferences rendered the old Tasks screen in a BrowserRouter transition, and its view canonicalization replaced a pending Cases navigation with /issues?view=all. Both task-view redirects now require the React location to match the browser location. Unit and browser regressions cover the pending-route case and normal view canonicalization."
+    },
+    {
+      "id": "mobile-card-scroll-live-announcement-isolation",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "d752bb856985d56bb9f2e863d7307af831889755"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2027-01-12",
+      "verifiedAt": "2026-12-19",
+      "retireWhen": "The accepted stable base isolates the E2E announcement feed from the public live announcement or keeps the mobile card-scroll spec clear of the announcement overlay.",
+      "notes": "The v2026.1214.0 mobile card-scroll browser test failed when the live public announcement feed rendered the Slack card over the mobile composer and hid the approval action it scrolls into view. The spec now answers /api/announcements/current with null for its own page, matching the isolation already used by cases-read-only."
     }
   ],
   "previousStableBases": [
