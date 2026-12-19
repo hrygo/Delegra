@@ -83,9 +83,17 @@ export async function completeOnboarding(page: Page, {
     ).toEqual([]);
   }
 
-  await page
-    .getByRole("button", { name: "Use API key instead", exact: true })
-    .click();
+  // Delegra's fresh setup opens on Codex with a custom Responses gateway in
+  // API mode, so the credential switch first offers "Use subscription
+  // instead". Reach the API-key path before picking Claude, because selecting
+  // a source collapses the switch.
+  const apiKeyLink = page.getByRole("button", { name: "Use API key instead", exact: true });
+  const subscriptionLink = page.getByRole("button", { name: "Use subscription instead", exact: true });
+  await expect(apiKeyLink.or(subscriptionLink)).toBeVisible({ timeout: 10_000 });
+  if (await subscriptionLink.isVisible()) {
+    await subscriptionLink.click();
+  }
+  await apiKeyLink.click();
   const claudeSourceTile = page
     .getByRole("radiogroup", { name: "Model source" })
     .getByRole("radio", { name: /Claude/ });

@@ -139,8 +139,19 @@ function renderPreparingDraft(loginHost: "sandbox" | "task") {
   return { draft, queryClient };
 }
 
+async function chooseSubscriptionSignIn() {
+  // Delegra's new Codex agents open on the custom gateway ("Advanced") tile.
+  // Choose the provider sign-in path these computer-login flows exercise.
+  const signInTile = () =>
+    [...host.querySelectorAll<HTMLButtonElement>('button[role="radio"]')]
+      .find((button) => button.textContent?.includes("Subscription"));
+  await vi.waitFor(() => expect(signInTile()).toBeTruthy());
+  flushSync(() => signInTile()!.click());
+}
+
 it("enables sandbox sign-in while task verification waits for the draft computer", async () => {
   const { draft, queryClient } = renderPreparingDraft("sandbox");
+  await chooseSubscriptionSignIn();
   await vi.waitFor(() => {
     expect(mocks.loginPanel.mock.calls.at(-1)?.[0]).toMatchObject({ environmentId: "sandbox", requiresAgent: false });
     expect([...host.querySelectorAll("button")].find(b => b.textContent === "Login prompt")?.matches(":enabled")).toBe(true);
@@ -164,6 +175,7 @@ it("enables sandbox sign-in while task verification waits for the draft computer
 
 it("can request a ready computer in the draft's environment while the draft is preparing", async () => {
   renderPreparingDraft("task");
+  await chooseSubscriptionSignIn();
   const button = () => Array.from(host.querySelectorAll("button")).find(b => b.textContent === "Sign in to OpenAI");
   await vi.waitFor(() => expect(button()?.matches(":enabled")).toBe(true));
   flushSync(() => button()!.click());
