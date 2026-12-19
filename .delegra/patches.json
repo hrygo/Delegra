@@ -529,6 +529,19 @@
       "verifiedAt": "2026-12-19"
     },
     {
+      "id": "v2026-1214-token-gate-fixes",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "a2291fc60e0f4fb37fb4cae79ed574ae7c8dfa6a"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-31",
+      "verifiedAt": "2026-12-19",
+      "retireWhen": "An accepted stable base passes pnpm check:token-gates without these edits.",
+      "notes": "Restores the fork token gates after upstream v2026.1214.0 added two PR reference strings and one arbitrary grid template. Uses the existing --gtc-13 grid token and removes the hex-like #123 text from the test fixtures."
+    },
+    {
       "id": "canary-merge-repair",
       "kind": "fork-only",
       "status": "active",
