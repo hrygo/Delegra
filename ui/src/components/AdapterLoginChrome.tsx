@@ -889,7 +889,7 @@ export function LocalProviderLoginInstructions({ adapterType, login, hostedRedir
               ? <>After signing in to Antigravity, copy the authorization code shown on the page and paste it below.</>
               : <>After signing in to Antigravity, copy the authorization code or full callback URL from your browser and paste it below.</>}
         </p>}
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+        <div className="grid gap-3 sm:grid-cols-(--gtc-13) sm:items-center">
           <OnboardingCardField
             label={isHostedAntigravityCodeCallback(safeAuthorizationUrl) ? "Antigravity authorization code" : "Antigravity authorization code or callback URL"}
             placeholder={isHostedAntigravityCodeCallback(safeAuthorizationUrl) ? "Paste authorization code here" : "Paste authorization code or callback URL here"}

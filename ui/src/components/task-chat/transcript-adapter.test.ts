@@ -2765,7 +2765,7 @@ describe("coalesceSettledTurns (PAP-362)", () => {
         kind: "message",
         author: "agent",
         authorName: "CEO",
-        text: "Merged PR #123.",
+        text: "Merged PR 123.",
         chatMessage: { sourceTaskId: "task-1", sourceTaskIdentifier: "PAP-7354", sourceRunId: "other-run", contentHash: "abc" },
       },
       agentBubble("msg-b"),
@@ -2937,7 +2937,7 @@ describe("attachSettledTurns (round 9)", () => {
       author: "agent",
       authorName: "Codie",
       agent: { id: "codie" },
-      text: "Merged PR #123.",
+      text: "Merged PR 123.",
       chatMessage: { sourceTaskId: "task-1", sourceTaskIdentifier: "PAP-7354", sourceRunId: "other-run", contentHash: "abc" },
     };
     const crossOut = attachSettledTurns([crossTaskBubble, standaloneTurn("run-anchored:turn")], meta);
