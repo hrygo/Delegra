@@ -560,6 +560,19 @@
       "notes": "Refreshes the reviewed Runner SDK public-input registry for the three packages/shared plugin type, validator, and validator-test files changed by v2026.1214.0. The offline generator preserved all compiler, parser, zod, runtime, and lock identities; the public-inputs and evidence suites pass."
     },
     {
+      "id": "v2026-1214-runner-codex-test-initializer",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "54acaa5a0b55058c4ffda7a3b9418cfc8728d399"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-31",
+      "verifiedAt": "2026-12-19",
+      "retireWhen": "An accepted stable base includes launch_policy and include_collaboration_mode_instructions in the history-probe CodexProviderConfig test initializer.",
+      "notes": "Completes the upstream v2026.1214.0 history-probe test initializer with the two optional CodexProviderConfig fields introduced by the same stable release. The values remain None so the fixture keeps its app-server-only launch contract; cargo test --release --workspace --no-run passes."
+    },
+    {
       "id": "canary-merge-repair",
       "kind": "fork-only",
       "status": "active",
