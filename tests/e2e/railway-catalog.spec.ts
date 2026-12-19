@@ -8,7 +8,7 @@ test("Railway is hidden in Delegra's catalog and its OAuth setup remains availab
   expect(response.ok()).toBe(true);
   const company = await response.json();
   await page.goto(`/${company.issuePrefix}/apps`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("searchbox", { name: "Search connectors" }).fill("Railway");
+  await page.getByRole("searchbox", { name: "Search plugins" }).fill("Railway");
   await expect(page.getByText("No connectors match “Railway”.", { exact: true })).toBeVisible();
   await page.goto(`/${company.issuePrefix}/apps/connect?source=railway`);
   await expect(page).toHaveURL(/\/apps\/connect\?/, { timeout: 20000 });
