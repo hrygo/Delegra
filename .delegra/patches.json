@@ -38,8 +38,8 @@
   },
   "base": {
     "kind": "stable",
-    "ref": "v2026.1202.0",
-    "commit": "1ffe1fecb0d2dab06987d89069fe502842f75d9b"
+    "ref": "v2026.1214.0",
+    "commit": "39ab339c76103f7731d7c6a9e81910985f3516a5"
   },
   "internalPaths": [
     ".delegra/",
@@ -1034,29 +1034,29 @@
     {
       "id": "native-runner-shard-verification",
       "kind": "upstream-backport",
-      "status": "active",
+      "status": "absorbed",
       "upstreamPr": "paperclipai/paperclip#22974",
       "commits": [
         "bbe4911e11315e63749b2b8c6653b9eb88d0766c"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-12-17",
-      "verifiedAt": "2026-12-03",
+      "verifiedAt": "2026-12-19",
       "retireWhen": "The accepted stable base uses the same native Runner shard selection during execution and dry-run verification.",
-      "notes": "Backports the shard selection and partition test from upstream 331e1a9fd3891b5be21d6bb1cd7edab58cd29fce. The v2026.1202.0 runner already supports sharding in release verification."
+      "notes": "Absorbed by stable v2026.1214.0: upstream #22974 (331e1a9fd3) shards the native-server and chat lanes and keeps the dry-run partition test, matching the fork backport."
     },
     {
       "id": "apps-dark-mode-sidebar-e2e",
       "kind": "fork-only",
-      "status": "active",
+      "status": "retired",
       "commits": [
         "a4efdbc1ab95bd8fb69a4a47a5d988619d626712"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-12-17",
-      "verifiedAt": "2026-12-03",
+      "verifiedAt": "2026-12-19",
       "retireWhen": "The accepted stable base opens the workspace menu in the Apps dark-mode test or retires the spec.",
-      "notes": "Opens the workspace menu before locating Connectors on the advanced Apps route. Retains the supported navigation and connection lifecycle checks on v2026.1202.0."
+      "notes": "Retired with stable v2026.1214.0: upstream pruned tests/e2e/apps-dark-mode-shots.spec.ts in the PR CI test pruning, so the fork-only menu-navigation adjustment no longer applies."
     },
     {
       "id": "native-recovery-archive-fixture",
@@ -1126,6 +1126,11 @@
       "kind": "stable",
       "ref": "v2026.1117.0",
       "commit": "c0f132898d2a2677312d8c72096187b27a3d9a38"
+    },
+    {
+      "kind": "stable",
+      "ref": "v2026.1202.0",
+      "commit": "1ffe1fecb0d2dab06987d89069fe502842f75d9b"
     }
   ]
 }
