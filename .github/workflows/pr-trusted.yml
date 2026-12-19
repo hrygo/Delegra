@@ -323,7 +323,9 @@ jobs:
       - name: Check CI test budget policy
         run: |
           if [[ -f ./scripts/check-test-budget.mjs ]]; then
-            base_sha="${{ github.event.pull_request.base.sha }}"
+            # A stable adoption compares against the published release so
+            # upstream tests accepted in that release do not look new.
+            base_sha="${{ steps.lockfile_writer.outputs.upstream_base || github.event.pull_request.base.sha }}"
             if [[ -n "$base_sha" ]]; then
               node ./scripts/check-test-budget.mjs --base "$base_sha"
             else

@@ -26,9 +26,11 @@ During a stable adoption, the policy checks both the PR head and the tested
 merge. The chosen release must be an ancestor, managed locks and report proof
 must match the release, and all published upstream SQL must keep its bytes.
 The two Delegra migrations follow the published upstream migrations with
-unchanged SQL and timestamps. Once deploy contains the tag, its normal lockfile
-and migration ordering policy applies. Lock content and migration changes
-trigger the fork policy and test matrix.
+unchanged SQL and timestamps. The test budget check also compares against the
+published release, so upstream tests accepted in that release do not look new.
+Once deploy contains the tag, its normal lockfile and migration ordering policy
+applies. Lock content and migration changes trigger the fork policy and test
+matrix.
 
 The fork uses GitHub-hosted runners: the routing workflow selects the upstream
 AWS fleet only for `paperclipai/paperclip` and its repository ID. The upstream
