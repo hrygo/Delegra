@@ -128,6 +128,16 @@ function aggregateDependencies(block) {
   return /needs: \[([^\]]+)\]/.exec(block)[1].split(", ");
 }
 
+function evaluatePlanEnv(template, plan) {
+  const context = {
+    needs: { gate: { outputs: { plan: plan ? JSON.stringify(plan) : "" } } },
+    fromJSON: JSON.parse,
+  };
+  const match = /^\$\{\{ (.*) \}\}$/s.exec(template);
+  assert.ok(match, `expected a single GitHub expression, got: ${template}`);
+  return vm.runInNewContext(match[1], context);
+}
+
 function runAggregate(block, fullCi, overrides = {}, { plan, selectedPlan } = {}) {
   const needs = Object.fromEntries(aggregateDependencies(block).map((name) => [name, { result: overrides[name]
     ?? (name === "gate" || name === "policy" || fullCi ? "success" : "skipped") }]));
@@ -250,7 +260,7 @@ test("conditional onboarding selection keeps an exact CLI shard partition", () =
 test("the PR browser step passes the trusted change plan to shard selection", () => {
   const block = readWorkflowJobs(readTrustedPrWorkflow()).get("e2e_shards");
   const step = block.split("      - name: Run e2e tests\n")[1].split("      - name:")[0];
-  assert.match(step, /CI_PLAN: \$\{\{ needs\.gate\.outputs\.plan \}\}/);
+  assert.match(step, /CI_PLAN: \$\{\{ needs\.gate\.outputs\.plan != '' && fromJSON\(needs\.gate\.outputs\.plan\)\.forceReason == null && needs\.gate\.outputs\.plan \|\| '' \}\}/);
 });
 
 test("the ignored spec list matches playwright.config.ts testIgnore", () => {
@@ -599,6 +609,41 @@ test("aggregate checks consume compact job results even for a large upgrade diff
   assert.equal(selected.status, 0, selected.stderr);
   const failed = runAggregate(verify, true, { general_tests: "skipped", test_selection: "failure" }, { plan, selectedPlan });
   assert.match(failed.stderr, /Published selection must succeed/);
+});
+
+test("typecheck and e2e lanes never copy a forced changed-file list into the environment", () => {
+  const jobs = readWorkflowJobs(readTrustedPrWorkflow());
+  const typecheck = jobs.get("typecheck_release_registry");
+  const typecheckPlan = /^\s+CI_PLAN: (.+)$/m.exec(typecheck)?.[1].trim();
+  assert.ok(typecheckPlan, "typecheck job must define CI_PLAN");
+  const e2eStep = jobs.get("e2e_shards").split("      - name: Run e2e tests\n")[1].split("      - name:")[0];
+  const e2ePlan = /^\s+CI_PLAN: (.+)$/m.exec(e2eStep)?.[1].trim();
+  assert.ok(e2ePlan, "e2e run step must define CI_PLAN");
+
+  const forced = {
+    version: 1,
+    mode: "enabled",
+    forceReason: "Global CI input changed: pnpm-lock.yaml",
+    changed: Array.from({ length: 10_000 }, (_, index) => `server/src/changed-file-${index}.ts`),
+    jobs: { typecheck_release_registry: { run: true }, e2e_shards: { run: true } },
+  };
+  assert.ok(Buffer.byteLength(JSON.stringify(forced)) > 128 * 1024, "fixture must exceed the Linux argument limit");
+  for (const template of [typecheckPlan, e2ePlan]) {
+    assert.equal(evaluatePlanEnv(template, forced), "");
+    assert.equal(evaluatePlanEnv(template, null), "");
+  }
+
+  const scoped = {
+    version: 1,
+    mode: "enabled",
+    forceReason: null,
+    changed: ["ui/src/pages/Costs.tsx"],
+    diff: { head: "a".repeat(40) },
+    jobs: { typecheck_release_registry: { run: true }, e2e_shards: { run: true } },
+  };
+  for (const template of [typecheckPlan, e2ePlan]) {
+    assert.equal(evaluatePlanEnv(template, scoped), JSON.stringify(scoped));
+  }
 });
 
 test("the stacked PR scope selector runs full CI only where intended", () => {

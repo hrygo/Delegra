@@ -391,7 +391,10 @@ jobs:
     timeout-minutes: 20
 
     env:
-      CI_PLAN: ${{ needs.gate.outputs.plan }}
+      # Forced plans carry the complete changed-file list, which can exceed the
+      # runner's environment limit on large upgrade diffs. An empty CI_PLAN
+      # lets the typecheck lane derive the same scope from the merge diff.
+      CI_PLAN: ${{ needs.gate.outputs.plan != '' && fromJSON(needs.gate.outputs.plan).forceReason == null && needs.gate.outputs.plan || '' }}
       PAPERCLIP_CI_BASE_SHA: ${{ needs.gate.outputs.plan != '' && fromJSON(needs.gate.outputs.plan).diff.base || github.event.pull_request.base.sha }}
       PAPERCLIP_CI_FULL: ${{ (contains(github.event.pull_request.labels.*.name, 'full-ci') || vars.CI_INCREMENTAL_MODE == 'full') && '1' || '' }}
       PAPERCLIP_CI_PROFILE: ${{ needs.gate.outputs.profile_ci }}
@@ -2007,7 +2010,10 @@ jobs:
 
       - name: Run e2e tests
         env:
-          CI_PLAN: ${{ needs.gate.outputs.plan }}
+          # Forced plans carry the complete changed-file list, which can exceed
+          # the runner's environment limit on large upgrade diffs. An empty
+          # CI_PLAN makes the shard selector keep every spec.
+          CI_PLAN: ${{ needs.gate.outputs.plan != '' && fromJSON(needs.gate.outputs.plan).forceReason == null && needs.gate.outputs.plan || '' }}
           PAPERCLIP_E2E_SKIP_LLM: "true"
           PAPERCLIP_PLAYWRIGHT_CHANNEL: "chrome"
           PAPERCLIP_E2E_SKIP_UI_BUILD: ${{ steps.e2e_ui_dist.outputs.cache-hit == 'true' && '1' || '' }}

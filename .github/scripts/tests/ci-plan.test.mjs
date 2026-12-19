@@ -233,7 +233,10 @@ test("PR workflow keeps Build fast and passes PR-mode context to typecheck and V
   assert.equal(lanes.e2e_shards.length, 16, "E2E should be 16-way sharded");
   const typecheck = workflow.split("\n  typecheck_release_registry:\n")[1].split("\n  general_tests:\n")[0];
   assert.match(typecheck, /fetch-depth: 2/);
-  assert.match(typecheck, /CI_PLAN: \$\{\{ needs\.gate\.outputs\.plan \}\}/);
+  // Forced plans carry the complete changed-file list, which can exceed a
+  // runner's environment limit on large upgrade diffs; the lane derives the
+  // same scope from the merge diff when CI_PLAN is empty.
+  assert.match(typecheck, /CI_PLAN: \$\{\{ needs\.gate\.outputs\.plan != '' && fromJSON\(needs\.gate\.outputs\.plan\)\.forceReason == null && needs\.gate\.outputs\.plan \|\| '' \}\}/);
   assert.match(typecheck, /PAPERCLIP_CI_BASE_SHA:/);
   for (const job of ["typecheck_release_registry", "general_tests", "verify_paperclip_runner", "build", "verify_serialized_server"]) {
     const block = workflow.split(`\n  ${job}:\n`)[1].split(/\n  [a-z0-9_]+:\n/)[0];
