@@ -520,12 +520,15 @@
         "dcc94b9cd072f9e5d3af2527c95af0f102b039bb",
         "3268c79f02b04fc4710cb608d6bbfe36ebedbea9",
         "7b426628a8c3de4724653e603cf1add5ee05b86f",
-        "8fcb9085ee6616674fc76215ffa8f4dc8fc144ed"
+        "8fcb9085ee6616674fc76215ffa8f4dc8fc144ed",
+        "0affbbc2af78772335449d12d259aa2c09c11140",
+        "44230fc389bb6193ecf9185023057aa7d21e9d30",
+        "a75d688b22c871b943f04e5766aa90861514fc27"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-11-30",
       "retireWhen": "An accepted stable base provides an immutable compatible shared CI workflow and routing contract without a fork snapshot.",
-      "notes": "Pin the fork reusable workflows to immutable commits. Trusted planner inputs come from an accepted upstream commit or a stable mainline ancestor with identical inputs. The scope job runs the matrix for CI, migration and protected lock paths or the full-ci and profile-ci labels. During a stable adoption, the trusted policy verifies the published lock content and upstream migration SQL, then checks the byte-identical Delegra migrations at their renumbered positions.",
+      "notes": "Pin the fork reusable workflows to immutable commits. Trusted planner inputs come from an accepted upstream commit or a stable mainline ancestor with identical inputs. The scope job runs the matrix for CI, migration and protected lock paths or the full-ci and profile-ci labels. During a stable adoption, the trusted policy verifies the published lock content and upstream migration SQL, checks the byte-identical Delegra migrations at their renumbered positions, and evaluates the CI test budget against the published release so accepted upstream tests do not look new.",
       "verifiedAt": "2026-12-19"
     },
     {
@@ -534,13 +537,14 @@
       "status": "active",
       "commits": [
         "a2291fc60e0f4fb37fb4cae79ed574ae7c8dfa6a",
-        "31cb12597fd3a37fd7e9a897ac92ca462d03ed14"
+        "31cb12597fd3a37fd7e9a897ac92ca462d03ed14",
+        "127f53f2594c9ace2f1c36ffc8084abd47c96de5"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-12-31",
       "verifiedAt": "2026-12-19",
       "retireWhen": "An accepted stable base passes pnpm check:token-gates and check-query-error-rendering.mjs --enforce without these edits.",
-      "notes": "Restores the fork UI gates after upstream v2026.1214.0 added two PR reference strings and one arbitrary grid template and the Delegra New Agent test harness disabled query retries. Uses the existing --gtc-13 grid token, removes the hex-like #123 text from the test fixtures, and marks the test-only retry override."
+      "notes": "Restores the fork UI gates after upstream v2026.1214.0 added two PR reference strings and one arbitrary grid template and the Delegra New Agent test harness disabled query retries. Uses the existing --gtc-13 grid token, removes the hex-like #123 text from the test fixtures, marks the test-only retry override, and replaces the Dot verification test's wall-clock sleep with vi.waitFor."
     },
     {
       "id": "canary-merge-repair",
