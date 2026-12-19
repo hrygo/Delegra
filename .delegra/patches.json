@@ -1202,6 +1202,19 @@
       "verifiedAt": "2026-12-19",
       "retireWhen": "An accepted stable release contains paperclipai/paperclip#24369 (the HTTP fixture waits for the request and the artifact hedge honors an already-due deadline).",
       "notes": "Backport of upstream #24369 because Linux with Node 24.24+ fails the header-trickling remote HTTP fixture with ECONNRESET before the hard deadline. The fixture now sends headers only after the request arrives; the artifact waiter returns when its hedge deadline has already passed."
+    },
+    {
+      "id": "coordinator-task-view-navigation-race",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "ff138eb4cdbb42991910d46dfa39805b14e0a049"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2027-01-12",
+      "verifiedAt": "2026-12-19",
+      "retireWhen": "The accepted stable base removes the experimental Cases navigation or prevents stale task-view canonicalization from replacing an in-flight route transition.",
+      "notes": "Fixes the v2026.1214.0 CI regression where resolving workspace preferences rendered the old Tasks screen in a BrowserRouter transition, and its view canonicalization replaced a pending Cases navigation with /issues?view=all. Both task-view redirects now require the React location to match the browser location. Unit and browser regressions cover the pending-route case and normal view canonicalization."
     }
   ],
   "previousStableBases": [
