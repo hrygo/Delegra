@@ -44,6 +44,7 @@ vi.mock("@/hooks/useSharedPolling", () => ({ useSharedPollingQuery: () => ({ ena
 vi.mock("@/lib/router", () => ({
   useSearchParams: () => [route.params, route.setParams], useNavigate: () => route.navigate,
   useLocation: () => ({ pathname: route.pathname, search: `?${route.params}`, hash: "" }),
+  isRouterLocationCurrent: () => true,
   Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
 }));
 vi.mock("@/components/TaskList", async importOriginal => ({ ...await importOriginal<typeof import("@/components/TaskList")>(), TaskList: ({ items, getArchiveAction }: {

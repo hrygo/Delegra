@@ -35,7 +35,7 @@ import { coordinatorAttentionTasksQueryKey } from "@/lib/coordinator-attention";
 import { createIssueDetailLocationState } from "@/lib/issueDetailBreadcrumb";
 import { defaultIssueFilterState, issueUpdatedServerBefore, readIssueUpdatedParams, writeIssueUpdatedParams, type IssueFilterState } from "@/lib/issue-filters";
 import { queryKeys } from "@/lib/queryKeys";
-import { useLocation, useNavigate, useSearchParams } from "@/lib/router";
+import { isRouterLocationCurrent, useLocation, useNavigate, useSearchParams } from "@/lib/router";
 import { loadTaskListView, saveTaskListView, taskListViews, taskListViewStorageKey, type TaskListView } from "@/lib/task-list-views";
 import { normalizeTaskViewKey, ORGANIZATION_SCOPED_PARAMS, taskView } from "@/lib/task-views";
 import type { Issue } from "@paperclipai/shared";
@@ -61,6 +61,7 @@ export function CoordinatorTasks({ viewControl }: { viewControl?: ReactNode } = 
   const client = useQueryClient();
   const listRef = useRef<HTMLElement>(null);
   const location = useLocation();
+  const locationIsCurrent = isRouterLocationCurrent(location);
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const layoutKey = companyId && userId
@@ -98,13 +99,13 @@ export function CoordinatorTasks({ viewControl }: { viewControl?: ReactNode } = 
     setPreference(current => current.key === viewStorageKey && current.view === view ? current : { key: viewStorageKey, view });
   }, [identitySettled, viewStorageKey, view]);
   useEffect(() => {
-    if (!identitySettled || urlView) return;
+    if (!identitySettled || urlView || !locationIsCurrent) return;
     setParams(current => {
       const next = new URLSearchParams(current);
       next.set("view", view === "blocked" ? "needs_attention" : view);
       return next;
     }, { replace: true });
-  }, [identitySettled, urlView, view, setParams]);
+  }, [identitySettled, locationIsCurrent, urlView, view, setParams]);
   const sort = readTaskListSortParams(params);
   const includeBlockedBy = sort?.column === "workflow";
   const setSort = (nextSort: TaskListSort | undefined) => setParams(current => {

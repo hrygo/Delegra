@@ -7,7 +7,7 @@ import { useDialogActions } from "@/context/DialogContext";
 import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceEnabled";
 import { loadTaskListView, taskListViewStorageKey } from "@/lib/task-list-views";
 import { DEFAULT_TASK_VIEW, ORGANIZATION_SCOPED_PARAMS, normalizeTaskViewKey, resolveInitialTaskView, taskView, type TaskViewKey } from "@/lib/task-views";
-import { Navigate, useLocation, useNavigate, useSearchParams } from "@/lib/router";
+import { Navigate, isRouterLocationCurrent, useLocation, useNavigate, useSearchParams } from "@/lib/router";
 import { CoordinatorTasks } from "./CoordinatorTasks";
 import { Inbox } from "./Inbox";
 
@@ -41,7 +41,11 @@ export function CoordinatorTaskViews() {
     try { localStorage.setItem(key, view); } catch {}
     setPreference(current => current.key === key && current.view === view ? current : { key, view });
   }, [key, loaded, userId, selectedCompanyId, view]);
-  if ((loaded || organizationScoped) && params.get("view") !== view) {
+  // A pending navigation can render this screen once more when an async
+  // workspace preference resolves. Do not let the old tasks route replace the
+  // destination with its canonical ?view= URL while that transition is in
+  // flight.
+  if (isRouterLocationCurrent(location) && (loaded || organizationScoped) && params.get("view") !== view) {
     const next = new URLSearchParams(params);
     next.set("view", view);
     return <Navigate to={`/issues?${next.toString()}${location.hash}`} replace />;

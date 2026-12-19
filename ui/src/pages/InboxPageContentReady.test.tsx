@@ -81,6 +81,7 @@ vi.mock("@/lib/router", () => ({
   useSearchParams: () => [route.params, vi.fn()],
   useNavigate: () => vi.fn(),
   useLocation: () => ({ pathname: route.pathname, search: `?${route.params}`, hash: "" }),
+  isRouterLocationCurrent: () => true,
   Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
 }));
 vi.mock("@/components/TaskList", async (importOriginal) => ({
