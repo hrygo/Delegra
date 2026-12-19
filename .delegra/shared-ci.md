@@ -22,13 +22,13 @@ To update CI with a deploy upgrade or a deliberate workflow change:
    routing, policy, all applicable test and build gates, and consistency.
    A local snapshot commit cannot be resolved by GitHub before it is pushed.
 
-For the v2026.1202.0 adoption, the policy checks both the PR head and the
-tested merge. The chosen release must be an ancestor, managed locks and report
-proof must match the release, and all published upstream SQL must keep its
-bytes. The two Delegra migrations move from 0452 and 0453 to 0500 and 0501 with
-unchanged SQL and timestamps. Once deploy contains the tag, its normal
-lockfile and migration ordering policy applies. Lock content and migration
-changes trigger the fork policy and test matrix.
+During a stable adoption, the policy checks both the PR head and the tested
+merge. The chosen release must be an ancestor, managed locks and report proof
+must match the release, and all published upstream SQL must keep its bytes.
+The two Delegra migrations follow the published upstream migrations with
+unchanged SQL and timestamps. Once deploy contains the tag, its normal lockfile
+and migration ordering policy applies. Lock content and migration changes
+trigger the fork policy and test matrix.
 
 The fork uses GitHub-hosted runners: the routing workflow selects the upstream
 AWS fleet only for `paperclipai/paperclip` and its repository ID. The upstream

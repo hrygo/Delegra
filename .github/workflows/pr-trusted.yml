@@ -185,9 +185,9 @@ jobs:
             trusted_base="$(git rev-parse "$GITHUB_SHA^1")"
           fi
           # Accept the published lock content only during this stable adoption.
-          stable=1ffe1fecb0d2dab06987d89069fe502842f75d9b
+          stable=39ab339c76103f7731d7c6a9e81910985f3516a5
           if [ "$GITHUB_REPOSITORY" = 'hrygo/Delegra' ] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ] &&
-             [ "${BASE_REF:-}" = 'deploy' ] && [ "$HEAD_REF" = 'upgrade/v2026.1202.0' ] &&
+             [ "${BASE_REF:-}" = 'deploy' ] && [ "$HEAD_REF" = 'upgrade/v2026.1214.0' ] &&
              ! git merge-base --is-ancestor "$stable" "$trusted_base"; then
             lock_paths=(
               pnpm-lock.yaml
@@ -199,7 +199,7 @@ jobs:
             if ! git merge-base --is-ancestor "$stable" "$HEAD_SHA" ||
                ! git diff --quiet "$stable" "$HEAD_SHA" -- "${lock_paths[@]}" ||
                ! git diff --quiet "$stable" "$GITHUB_SHA" -- "${lock_paths[@]}"; then
-              echo '::error title=Stable upgrade lockfile policy::The upgrade must merge v2026.1202.0 and keep its published lock content.'
+              echo '::error title=Stable upgrade lockfile policy::The upgrade must merge v2026.1214.0 and keep its published lock content.'
               exit 1
             fi
             printf 'writer=upstream-stable\nupstream_base=%s\ndeploy_base=%s\n' "$stable" "$trusted_base" >> "$GITHUB_OUTPUT"
@@ -264,17 +264,17 @@ jobs:
         run: |
           if [ -n "$STABLE_SHA" ]; then
             directory='packages/db/src/migrations'
-            legacy_rates="$directory/0452_gigantic_owl.sql"
-            legacy_experts="$directory/0453_employee_expert_tasks.sql"
-            migrated_rates="$directory/0500_gigantic_owl.sql"
-            migrated_experts="$directory/0501_employee_expert_tasks.sql"
+            legacy_rates="$directory/0500_gigantic_owl.sql"
+            legacy_experts="$directory/0501_employee_expert_tasks.sql"
+            migrated_rates="$directory/0521_gigantic_owl.sql"
+            migrated_experts="$directory/0522_employee_expert_tasks.sql"
             rates_receipt="$(git rev-parse --verify "$DEPLOY_SHA:$legacy_rates")"
             experts_receipt="$(git rev-parse --verify "$DEPLOY_SHA:$legacy_experts")"
             for revision in "$HEAD_SHA" "$GITHUB_SHA"; do
               if ! git diff --quiet "$STABLE_SHA" "$revision" -- ":(glob)$directory/*.sql" ":(exclude)$migrated_rates" ":(exclude)$migrated_experts" ||
                  [ "$(git rev-parse --verify "$revision:$migrated_rates")" != "$rates_receipt" ] ||
                  [ "$(git rev-parse --verify "$revision:$migrated_experts")" != "$experts_receipt" ]; then
-                echo '::error title=Stable upgrade migration policy::Use the published upstream SQL and preserve the two Delegra SQL blobs at 0500 and 0501.'
+                echo '::error title=Stable upgrade migration policy::Use the published upstream SQL and preserve the two Delegra SQL blobs at 0521 and 0522.'
                 exit 1
               fi
             done
