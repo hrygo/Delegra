@@ -517,13 +517,16 @@
         "c99400fda7dd5085fca0c4a89d6b25caa8b43eff",
         "1c96e4f4907bc408aaf3c70c3fa7a0720fb00178",
         "229a132a9f54f4a3eaf995538915c6c044004ba3",
-        "dcc94b9cd072f9e5d3af2527c95af0f102b039bb"
+        "dcc94b9cd072f9e5d3af2527c95af0f102b039bb",
+        "3268c79f02b04fc4710cb608d6bbfe36ebedbea9",
+        "7b426628a8c3de4724653e603cf1add5ee05b86f",
+        "8fcb9085ee6616674fc76215ffa8f4dc8fc144ed"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-11-30",
       "retireWhen": "An accepted stable base provides an immutable compatible shared CI workflow and routing contract without a fork snapshot.",
-      "notes": "Pin the fork reusable workflows to immutable commits. Trusted planner inputs come from an accepted upstream commit or a stable mainline ancestor with identical inputs. The scope job runs the matrix for CI, migration and protected lock paths or the full-ci and profile-ci labels. The v2026.1117.0 adoption verifies the published lock content and upstream migration SQL, then checks the byte-identical Delegra migration at 0452.",
-      "verifiedAt": "2026-11-20"
+      "notes": "Pin the fork reusable workflows to immutable commits. Trusted planner inputs come from an accepted upstream commit or a stable mainline ancestor with identical inputs. The scope job runs the matrix for CI, migration and protected lock paths or the full-ci and profile-ci labels. During a stable adoption, the trusted policy verifies the published lock content and upstream migration SQL, then checks the byte-identical Delegra migrations at their renumbered positions.",
+      "verifiedAt": "2026-12-19"
     },
     {
       "id": "canary-merge-repair",
