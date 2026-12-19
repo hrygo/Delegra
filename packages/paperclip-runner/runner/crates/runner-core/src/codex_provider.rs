@@ -5358,6 +5358,8 @@ done
             approval_policy: "never".to_owned(),
             externally_sandboxed: false,
             read_only: false,
+            launch_policy: None,
+            include_collaboration_mode_instructions: None,
             include_skill_instructions: None,
             conversation_mode: None,
         };
