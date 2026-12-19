@@ -573,6 +573,19 @@
       "notes": "Completes the upstream v2026.1214.0 history-probe test initializer with the two optional CodexProviderConfig fields introduced by the same stable release. The values remain None so the fixture keeps its app-server-only launch contract; cargo test --release --workspace --no-run passes."
     },
     {
+      "id": "v2026-1214-live-invalidation-test-stub",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "ebaa228469ce48e1dfc636e0bf75af7e3f4aa485"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-31",
+      "verifiedAt": "2026-12-19",
+      "retireWhen": "The absorbed inbox-badge fork test retires, or upstream's status invalidation provides the query cache it reads.",
+      "notes": "Adds the queryClient.getQueryCache stub to the fork inbox failed-run invalidation test so the shouldRefreshStarPromptDone lookup added by v2026.1214.0 runs against the mock."
+    },
+    {
       "id": "canary-merge-repair",
       "kind": "fork-only",
       "status": "active",
@@ -688,11 +701,12 @@
       "status": "active",
       "commits": [
         "fdcadc7e9af28ff7ca3b195a1b69b5986c47ed33",
-        "219887c7a963a6eaffc59b3a2c1b74bfbd912ba0"
+        "219887c7a963a6eaffc59b3a2c1b74bfbd912ba0",
+        "837e309de9c10ee66568678329213628b7fd4b1b"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-12-11",
-      "verifiedAt": "2026-11-20",
+      "verifiedAt": "2026-12-19",
       "retireWhen": "An accepted upstream release can express the Delegra new-Codex custom Responses connection default without a fork-only change.",
       "notes": "Delegra-specific preference for new Codex agents. Users supply the gateway URL and credentials. Existing agents and explicit connected choices remain unchanged. This preference is not imposed on upstream installations."
     },
@@ -758,11 +772,12 @@
         "61baff98fff14c79eb5591a7b6cd0a3066681622",
         "a5e763af9ba8a588543c46c95d8dd00c8d11e8b3",
         "ad089e525de914d655839f079c4ce831c50e6422",
-        "d1c9d54f6cc15dd240601e70787af3630ad95aed"
+        "d1c9d54f6cc15dd240601e70787af3630ad95aed",
+        "681f461d45350a3e240edf80545191ee7ab2c60b"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-12-12",
-      "verifiedAt": "2026-11-20",
+      "verifiedAt": "2026-12-19",
       "retireWhen": "An accepted upstream release offers an equivalent configurable catalog that preserves existing applications and connections, or Delegra no longer needs this catalog policy.",
       "notes": "Curate the Browse catalog for intranet and personal workflows. Show explicitly selected entries across sources, hide other unreviewed entries before pagination, and preserve saved applications and connections. The policy does not change the server catalog, credentials, authorization, or agent runtimes."
     },
