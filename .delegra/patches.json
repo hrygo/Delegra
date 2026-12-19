@@ -1228,6 +1228,19 @@
       "verifiedAt": "2026-12-19",
       "retireWhen": "The accepted stable base isolates the E2E announcement feed from the public live announcement or keeps the mobile card-scroll spec clear of the announcement overlay.",
       "notes": "The v2026.1214.0 mobile card-scroll browser test failed when the live public announcement feed rendered the Slack card over the mobile composer and hid the approval action it scrolls into view. The spec now answers /api/announcements/current with null for its own page, matching the isolation already used by cases-read-only."
+    },
+    {
+      "id": "headless-sdk-cli-e2e-timeout-headroom",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "b13c4d4321017eeb5587182eff9f9f64570fad7a"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2027-01-12",
+      "verifiedAt": "2026-12-19",
+      "retireWhen": "The accepted stable base raises the headless SDK CLI E2E test timeouts or removes enough per-test CLI spawn overhead that 90 seconds stays reliable on hosted runners.",
+      "notes": "The v2026.1214.0 headless-e2e-sdk-cli test spawns the pc CLI through tsx for every step. It passed in about 50 seconds locally and 76 seconds on the earlier CI runner, then timed out at the 90 second per-test limit twice on slower hosted runners. Both test timeouts now allow 180 seconds; the assertions are unchanged."
     }
   ],
   "previousStableBases": [
