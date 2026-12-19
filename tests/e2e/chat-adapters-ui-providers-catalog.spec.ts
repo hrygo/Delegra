@@ -153,23 +153,23 @@ test.describe("native chat adapter UI catalog and management", () => {
         enableChatConnectors: provider.provider !== "github",
       });
 
-      await page.goto(`/${seed.prefix}/apps`);
-      await expect(
-        page.getByRole("heading", { name: "Plugins" }),
-      ).toBeVisible({ timeout: 30_000 });
-      let connector = await findConnectorBySearch(page, provider.name, provider.slug);
       if (provider.provider === "github") {
+        await page.goto(`/${seed.prefix}/apps`);
+        await expect(
+          page.getByRole("heading", { name: "Plugins" }),
+        ).toBeVisible({ timeout: 30_000 });
         const tools = await findConnectorBySearch(page, "GitHub", "github");
         await tools.getByRole("button", { name: "Add key GitHub", exact: true }).click();
         await page.getByRole("button", { name: "Change", exact: true }).click();
         await expect(page.getByRole("heading", { name: "Connect GitHub as" })).toBeVisible();
         await expect(page.getByRole("heading", { name: "Choose how to connect" })).toHaveCount(0);
-        await page.goto(`/${seed.prefix}/apps`);
-        connector = await findConnectorBySearch(page, provider.name, provider.slug);
       }
-      await connector
-        .getByRole("button", { name: `Connect ${provider.provider === "github" ? "GitHub Code Review Bot" : provider.name}` })
-        .click();
+
+      // These chat providers are absent from Delegra's curated catalog.
+      const setupParams = new URLSearchParams({ provider: provider.provider });
+      if (provider.chatAndTool) setupParams.set("toolHref", `/apps/connect?source=${provider.slug}`);
+      else setupParams.set("purpose", "chat");
+      await page.goto(`/${seed.prefix}/apps/chat/connect?${setupParams}`);
 
       if (provider.chatAndTool) {
         await expect(

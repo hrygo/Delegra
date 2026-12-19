@@ -379,7 +379,7 @@ test.describe("native chat adapter UI", () => {
       page.getByRole("heading", { name: "Plugins" }),
     ).toBeVisible();
     await expect.poll(() => mock.chatEndpointListReads).toBeGreaterThan(0);
-    await page.getByRole("searchbox", { name: "Search connectors" }).fill("AgentMail");
+    await page.getByRole("searchbox", { name: "Search plugins" }).fill("AgentMail");
     await expect(page.getByText("No connectors match “AgentMail”.", { exact: true })).toBeVisible();
     expect(mock.createdWithAgentId).toBeNull();
   });

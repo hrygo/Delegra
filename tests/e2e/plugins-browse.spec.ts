@@ -39,24 +39,25 @@ test("browse shows capped category blocks that open a full category page", async
     await expect(page.getByRole("region", { name: "Most used" })).toBeVisible();
 
     // A category block holds at most nine plugins, states its full size and links to the rest.
-    const block = page.getByRole("region", { name: /^Developer tools \([\d,]+\)$/ });
+    // Delegra's curated catalog keeps "AI models & agents" just over the cap.
+    const block = page.getByRole("region", { name: /^AI models & agents \([\d,]+\)$/ });
     await expect(block).toBeVisible();
     await expect(block.getByRole("listitem")).toHaveCount(9);
     const total = Number((await block.getByRole("heading", { level: 2 }).textContent())?.match(/\(([\d,]+)\)/)?.[1].replace(/,/g, ""));
     expect(total).toBeGreaterThan(9);
 
-    await block.getByRole("button", { name: "See all Developer tools" }).click();
-    await expect(page).toHaveURL(new RegExp(`/${prefix}/apps/category/developer$`));
-    await expect(page.getByText(`Developer tools (${total.toLocaleString("en-US")})`)).toBeVisible();
+    await block.getByRole("button", { name: "See all AI models & agents" }).click();
+    await expect(page).toHaveURL(new RegExp(`/${prefix}/apps/category/ai$`));
+    await expect(page.getByText(`AI models & agents (${total.toLocaleString("en-US")})`)).toBeVisible();
     await expect(page.getByRole("list", { name: "Connector list" }).getByRole("listitem").nth(9)).toBeVisible();
     await expect(page.getByRole("radio", { name: "All", exact: true })).toHaveCount(0);
 
     // The Categories list has no counts and opens the same pages.
     await page.getByRole("button", { name: "Plugins", exact: true }).click();
     const categories = page.getByRole("navigation", { name: "Categories" });
-    await expect(categories.getByRole("button", { name: "Commerce", exact: true })).toBeVisible();
-    await categories.getByRole("button", { name: "Commerce", exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/${prefix}/apps/category/commerce$`));
+    await expect(categories.getByRole("button", { name: "Data", exact: true })).toBeVisible();
+    await categories.getByRole("button", { name: "Data", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/${prefix}/apps/category/data$`));
   } finally {
     await request.delete(`/api/companies/${company.id}`).catch(() => undefined);
   }
