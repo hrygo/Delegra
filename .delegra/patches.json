@@ -547,6 +547,19 @@
       "notes": "Restores the fork UI gates after upstream v2026.1214.0 added two PR reference strings and one arbitrary grid template and the Delegra New Agent test harness disabled query retries. Uses the existing --gtc-13 grid token, removes the hex-like #123 text from the test fixtures, marks the test-only retry override, and replaces the Dot verification test's wall-clock sleep with vi.waitFor."
     },
     {
+      "id": "v2026-1214-sdk-public-input-pins",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "6296676ada1f4bde0983a7765401340c3a118ed8"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-31",
+      "verifiedAt": "2026-12-19",
+      "retireWhen": "An accepted stable base ships tests/runner-e2e/source-sdk-public-inputs.json matching its three updated plugin inputs.",
+      "notes": "Refreshes the reviewed Runner SDK public-input registry for the three packages/shared plugin type, validator, and validator-test files changed by v2026.1214.0. The offline generator preserved all compiler, parser, zod, runtime, and lock identities; the public-inputs and evidence suites pass."
+    },
+    {
       "id": "canary-merge-repair",
       "kind": "fork-only",
       "status": "active",
