@@ -1183,6 +1183,25 @@
       "verifiedAt": "2026-12-15",
       "retireWhen": "The accepted stable base supports employees dispatching and reconciling isolated private expert tasks with equivalent authorization, gateway revocation, and cleanup guarantees.",
       "notes": "Refs hrygo/Delegra#116. Private expert dispatch, result reconciliation, Kubernetes environment binding, cancellation cleanup retries and gateway revocation. Scoped followups reuse the private task and record employee comments. Verified typed attachment UUID and deliverable-prefixed downloads, four turns and empty-session recall on K3s. Provider lifecycle tests passed. Windows file-sync and embedded PostgreSQL tests remain environment-limited."
+    },
+    {
+      "id": "remote-http-header-fixture-timing",
+      "kind": "upstream-pr",
+      "status": "active",
+      "upstreamPr": "paperclipai/paperclip#24369",
+      "upstreamBase": "8066362f26ca441393412586a08823c1a897a081",
+      "upstreamHead": "6e82fd20ace3ce3e47487a16572768f28c44743a",
+      "upstreamCommits": [
+        "6e82fd20ace3ce3e47487a16572768f28c44743a"
+      ],
+      "commits": [
+        "5283c6c5b17c94170f8707537dae362adf39e137"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2027-01-12",
+      "verifiedAt": "2026-12-19",
+      "retireWhen": "An accepted stable release contains paperclipai/paperclip#24369 (the HTTP fixture waits for the request and the artifact hedge honors an already-due deadline).",
+      "notes": "Backport of upstream #24369 because Linux with Node 24.24+ fails the header-trickling remote HTTP fixture with ECONNRESET before the hard deadline. The fixture now sends headers only after the request arrives; the artifact waiter returns when its hedge deadline has already passed."
     }
   ],
   "previousStableBases": [
