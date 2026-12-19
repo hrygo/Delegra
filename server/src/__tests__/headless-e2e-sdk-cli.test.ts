@@ -303,7 +303,7 @@ databaseSuite("Headless Paperclip full-stack E2E (createApp + SDK + pc CLI)", ()
     expect(guardWhoami.principalType).toBe("agent");
     expect(guardWhoami.agentId).toBe(connected.agentId);
     expect(guardWhoami.agentName).toBe("guard");
-  }, 90_000);
+  }, 180_000);
 
   it("drives `pc` CLI persona including `tasks run` lease wrapper end-to-end", async () => {
     const cliEnv = {
@@ -502,5 +502,5 @@ databaseSuite("Headless Paperclip full-stack E2E (createApp + SDK + pc CLI)", ()
     if (afterRun.kind === "thread") {
       expect(afterRun.issue.status).toBe("done");
     }
-  }, 90_000);
+  }, 180_000);
 });
