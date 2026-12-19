@@ -54,7 +54,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.run_matrix == 'true'
     # Review and update the snapshot and its routing pin together.
-    uses: hrygo/Delegra/.github/workflows/pr-delegra-trusted.yml@44230fc389bb6193ecf9185023057aa7d21e9d30
+    uses: hrygo/Delegra/.github/workflows/pr-delegra-trusted.yml@31d9afed5d2bca94e03ea864f53f6174c7c9df19
 
   shared_ci_consistency:
     name: Shared CI snapshot consistency
