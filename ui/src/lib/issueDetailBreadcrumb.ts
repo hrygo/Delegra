@@ -209,7 +209,7 @@ function readStoredIssueDetailLocationState(issuePathId: string): IssueDetailLoc
       issueDetailBreadcrumb: breadcrumb,
       issueDetailSource: source,
       issueDetailInboxQuickArchiveArmed: parsed.issueDetailInboxQuickArchiveArmed === true,
-      issueDetailHeaderSeed: headerSeed,
+      ...(headerSeed ? { issueDetailHeaderSeed: headerSeed } : {}),
     };
   } catch {
     return null;
@@ -231,7 +231,7 @@ function normalizeIssueDetailLocationState(
         issueDetailSource: source,
         issueDetailInboxQuickArchiveArmed:
           (state as IssueDetailLocationState).issueDetailInboxQuickArchiveArmed === true,
-        issueDetailHeaderSeed: headerSeed,
+        ...(headerSeed ? { issueDetailHeaderSeed: headerSeed } : {}),
       };
     }
   }
