@@ -7,6 +7,7 @@ import { toolsApi } from "@/api/tools";
 import { useCompany } from "@/context/CompanyContext";
 import { useSidebar } from "@/context/SidebarContext";
 import { queryKeys } from "@/lib/queryKeys";
+import { delegraT } from "@/i18n/delegra";
 import {
   APP_TABS,
   appApplicationTabHref,
@@ -93,7 +94,7 @@ function useAppDetailNavigation(props: AppDetailSidebarProps) {
       end: true,
       badge: tab.key === "review" && reviewCount > 0 ? reviewCount : undefined,
       badgeTone: "danger" as const,
-      badgeLabel: "needing review",
+      badgeLabel: delegraT("needing review"),
     }));
 
   return {

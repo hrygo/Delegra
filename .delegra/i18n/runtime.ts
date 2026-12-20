@@ -59,6 +59,11 @@ export function getDelegraLocale(): DelegraLocale {
   return currentLocale;
 }
 
+/** Intl locale used by display-only date and time formatters. */
+export function getDelegraIntlLocale(): "en-US" | "zh-CN" {
+  return currentLocale === "zh-CN" ? "zh-CN" : "en-US";
+}
+
 export function setDelegraLocale(
   locale: DelegraLocale,
   options: { reload?: boolean } = {},
@@ -91,7 +96,7 @@ export function translateDelegraMessage(
   translationCatalog: DelegraTranslationCatalog = catalog,
   options: DelegraTranslateOptions = {},
 ): string {
-  if (locale === "en") return source;
+  if (locale === "en") return interpolate(source, options.values);
   const contextual = options.context
     ? translationCatalog.contexts?.[options.context]?.[source]
     : undefined;

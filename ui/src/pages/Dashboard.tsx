@@ -32,6 +32,7 @@ import { ActiveAgentsPanel } from "../components/ActiveAgentsPanel";
 import { ChartCard, RunActivityChart, PriorityChart, IssueStatusChart, SuccessRateChart } from "../components/ActivityCharts";
 import { PageSkeleton } from "../components/PageSkeleton";
 import { QueryErrorState, useQueryView } from "../components/QueryView";
+import { delegraT } from "@/i18n/delegra";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { InlineBanner } from "../components/InlineBanner";
@@ -149,7 +150,7 @@ export function Dashboard() {
   useAgentlessOnboardingAutoOpen();
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Dashboard" }]);
+    setBreadcrumbs([{ label: "Dashboard", translate: true }]);
   }, [setBreadcrumbs]);
 
   const dashboardQueryKey = queryKeys.dashboard(selectedCompanyId!);
@@ -304,7 +305,7 @@ export function Dashboard() {
         <EmptyState
           icon={LayoutDashboard}
           message="Welcome to Paperclip. Set up your first organization and agent to get started."
-          action="Get Started"
+          action={delegraT("Get Started")}
           onAction={openOnboarding}
         />
       );
@@ -348,7 +349,7 @@ export function Dashboard() {
         <InlineBanner
           tone="warning"
           icon={PauseCircle}
-          title={`${pausedImportedCount} imported agent${pausedImportedCount === 1 ? " is" : "s are"} paused and will not run.`}
+          title={delegraT("{{count}} imported agents are paused and will not run.", { values: { count: pausedImportedCount } })}
           actions={
             <Button
               size="sm"
@@ -356,7 +357,7 @@ export function Dashboard() {
               disabled={resumeImportedAgents.isPending}
               data-testid="dashboard-resume-imported-agents"
             >
-              {resumeImportedAgents.isPending ? "Resuming…" : "Resume all"}
+              {resumeImportedAgents.isPending ? delegraT("Resuming…") : delegraT("Resume all")}
             </Button>
           }
         >
@@ -404,10 +405,10 @@ export function Dashboard() {
                 <PauseCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-700 dark:text-red-300" />
                 <div>
                   <p className="text-sm font-medium text-red-950 dark:text-red-50">
-                    {data.budgets.activeIncidents} active budget incident{data.budgets.activeIncidents === 1 ? "" : "s"}
+                    {delegraT("{{count}} active budget incidents", { values: { count: data.budgets.activeIncidents } })}
                   </p>
                   <p className="text-xs text-red-900/70 dark:text-red-100/70">
-                    {data.budgets.pausedAgents} agents paused · {data.budgets.pausedProjects} projects paused · {data.budgets.pendingApprovals} pending budget approvals
+                    {delegraT("{{pausedAgents}} agents paused · {{pausedProjects}} projects paused · {{pendingApprovals}} pending budget approvals", { values: { pausedAgents: data.budgets.pausedAgents, pausedProjects: data.budgets.pausedProjects, pendingApprovals: data.budgets.pendingApprovals } })}
                   </p>
                 </div>
               </div>
@@ -426,9 +427,7 @@ export function Dashboard() {
               to="/agents"
               description={
                 <span>
-                  {data.agents.running} running{", "}
-                  {data.agents.paused} paused{", "}
-                  {data.agents.error} errors
+                  {delegraT("{{running}} running, {{paused}} paused, {{errors}} errors", { values: { running: data.agents.running, paused: data.agents.paused, errors: data.agents.error } })}
                 </span>
               }
             />
@@ -440,8 +439,7 @@ export function Dashboard() {
               to="/issues"
               description={
                 <span>
-                  {data.tasks.open} open{", "}
-                  {data.tasks.blocked} blocked
+                  {delegraT("{{open}} open, {{blocked}} blocked", { values: { open: data.tasks.open, blocked: data.tasks.blocked } })}
                 </span>
               }
             />
@@ -454,8 +452,8 @@ export function Dashboard() {
               description={
                 <span>
                   {data.costs.monthBudgetCents > 0
-                    ? `${data.costs.monthUtilizationPercent}% of ${formatCents(data.costs.monthBudgetCents)} budget`
-                    : "Unlimited budget"}
+                    ? delegraT("{{percent}}% of {{amount}} budget", { values: { percent: data.costs.monthUtilizationPercent, amount: formatCents(data.costs.monthBudgetCents) } })
+                    : delegraT("Unlimited budget")}
                 </span>
               }
             />
@@ -468,8 +466,8 @@ export function Dashboard() {
               description={
                 <span>
                   {data.budgets.pendingApprovals > 0
-                    ? `${data.budgets.pendingApprovals} budget overrides awaiting board review`
-                    : "Awaiting board review"}
+                    ? delegraT("{{count}} budget overrides awaiting board review", { values: { count: data.budgets.pendingApprovals } })
+                    : delegraT("Awaiting board review")}
                 </span>
               }
             />

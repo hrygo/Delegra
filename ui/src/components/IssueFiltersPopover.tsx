@@ -31,6 +31,7 @@ import { cn } from "../lib/utils";
 import { IssueFilterPanel } from "./IssueFilterPanel";
 import { IssueUpdatedRangeInputs } from "./IssueUpdatedRangeInputs";
 import { FlyoutAppearanceProvider } from "./ui/flyout";
+import { delegraT } from "@/i18n/delegra";
 
 type AgentOption = {
   id: string;
@@ -65,17 +66,17 @@ type InboxScopeFilters = {
 };
 
 const INBOX_CATEGORY_OPTIONS: ReadonlyArray<[InboxCategoryFilter, string]> = [
-  ["everything", "All categories"],
-  ["issues_i_touched", "My recent tasks"],
-  ["join_requests", "Join requests"],
-  ["approvals", "Approvals"],
-  ["failed_runs", "Failed runs"],
-  ["alerts", "Alerts"],
+  ["everything", delegraT("All categories")],
+  ["issues_i_touched", delegraT("My recent tasks")],
+  ["join_requests", delegraT("Join requests")],
+  ["approvals", delegraT("Approvals")],
+  ["failed_runs", delegraT("Failed runs")],
+  ["alerts", delegraT("Alerts")],
 ];
 
 const INBOX_APPROVAL_STATUS_OPTIONS: ReadonlyArray<[InboxApprovalFilter, string]> = [
-  ["actionable", "Needs action"],
-  ["resolved", "Resolved (history)"],
+  ["actionable", delegraT("Needs action")],
+  ["resolved", delegraT("Resolved (history)")],
 ];
 
 const SEARCHABLE_FILTER_THRESHOLD = 6;
@@ -95,8 +96,8 @@ function FilterOptionSearch({
       <Input
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        placeholder={`Search ${label.toLowerCase()}...`}
-        aria-label={`Search ${label.toLowerCase()}`}
+        placeholder={delegraT("Search {{label}}...", { values: { label: label.toLowerCase() } })}
+        aria-label={delegraT("Search {{label}}", { values: { label: label.toLowerCase() } })}
         className="h-8 pl-7 text-xs"
       />
     </div>
@@ -193,9 +194,9 @@ export function IssueFiltersPopover({
   const popover = (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant={buttonVariant} size={iconOnly ? "icon" : "sm"} className={`text-xs ${iconOnly ? "relative h-8 w-8 shrink-0" : ""} ${activeFilterCount > 0 ? "text-blue-600 dark:text-blue-400" : ""}`} title={iconOnly ? (activeFilterCount > 0 ? `Filters: ${activeFilterCount}` : "Filter") : undefined}>
+        <Button variant={buttonVariant} size={iconOnly ? "icon" : "sm"} className={`text-xs ${iconOnly ? "relative h-8 w-8 shrink-0" : ""} ${activeFilterCount > 0 ? "text-blue-600 dark:text-blue-400" : ""}`} title={iconOnly ? (activeFilterCount > 0 ? delegraT("Filters: {{count}}", { values: { count: activeFilterCount } }) : delegraT("Filter")) : undefined}>
           <Filter className={iconOnly ? "h-3.5 w-3.5" : "h-3.5 w-3.5 sm:h-3 sm:w-3 sm:mr-1"} />
-          {!iconOnly && <span className="hidden sm:inline">{activeFilterCount > 0 ? `Filters: ${activeFilterCount}` : "Filter"}</span>}
+          {!iconOnly && <span className="hidden sm:inline">{activeFilterCount > 0 ? delegraT("Filters: {{count}}", { values: { count: activeFilterCount } }) : delegraT("Filter")}</span>}
           {!iconOnly && activeFilterCount > 0 ? <span className="ml-0.5 text-(length:--text-nano) font-medium sm:hidden">{activeFilterCount}</span> : null}
           {iconOnly && activeFilterCount > 0 ? <span className="absolute -right-1 -top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-blue-600 text-(length:--text-nano) font-bold text-white">{activeFilterCount}</span> : null}
           {!iconOnly && activeFilterCount > 0 ? (
@@ -309,7 +310,7 @@ export function IssueFiltersPopover({
                     }`}
                     onClick={() => onChange({ statuses: isActive ? [] : [...preset.statuses] })}
                   >
-                    {preset.label}
+                    {delegraT(preset.label)}
                   </button>
                 );
               })}
@@ -333,7 +334,7 @@ export function IssueFiltersPopover({
                     }`}
                     onClick={() => onChange(issueUpdatedWithinPatch(isActive ? null : option.value))}
                   >
-                    {option.label}
+                    {delegraT(option.label)}
                   </button>
                 );
               })}
@@ -430,7 +431,7 @@ export function IssueFiltersPopover({
                             type="button"
                             className="rounded-full p-0.5 hover:bg-accent"
                             onClick={() => onChange({ creators: state.creators.filter((value) => value !== creator.id) })}
-                            aria-label={`Remove creator ${creator.label}`}
+                            aria-label={delegraT("Remove creator {{name}}", { values: { name: creator.label } })}
                           >
                             <X className="h-3 w-3" />
                           </button>

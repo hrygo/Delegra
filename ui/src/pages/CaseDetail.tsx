@@ -66,7 +66,10 @@ export function CaseDetail() {
   const agents = useMemo(() => new Map((agentsQuery.data ?? []).map(agent => [agent.id, agent])), [agentsQuery.data]);
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Cases", href: listPath }, { label: caseData?.identifier ?? caseIdentifier ?? "Case" }]);
+    setBreadcrumbs([
+      { label: "Cases", translate: true, href: listPath },
+      { label: caseData?.identifier ?? caseIdentifier ?? "Case", translate: !caseData?.identifier && !caseIdentifier },
+    ]);
   }, [setBreadcrumbs, listPath, caseData?.identifier, caseIdentifier]);
 
   if (!caseIdentifier) return <Navigate to={listPath} replace />;

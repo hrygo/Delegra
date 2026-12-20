@@ -7,6 +7,7 @@ import { FlyoutAppearanceProvider, FlyoutHeader } from "./ui/flyout";
 import { Input } from "./ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { TruncatedText } from "./TruncatedText";
+import { delegraT } from "@/i18n/delegra";
 
 export function ToolbarFilterPopover({
   activeCount,
@@ -37,8 +38,8 @@ export function ToolbarFilterPopover({
             variant="outline"
             size="icon"
             className="design-toolbar-button design-toolbar-icon relative"
-            title={active ? `Filters: ${activeCount}` : "Filter"}
-            aria-label={active ? `${label} (${activeCount})` : label}
+            title={active ? delegraT("Filters: {{count}}", { values: { count: activeCount } }) : delegraT("Filter")}
+            aria-label={active ? delegraT("{{label}} ({{count}})", { values: { label: delegraT(label), count: activeCount } }) : delegraT(label)}
             data-active={active}
             {...(triggerDataAttr ? { [triggerDataAttr]: "" } : {})}
           >
@@ -53,7 +54,7 @@ export function ToolbarFilterPopover({
             ) : null}
           </Button>
         </PopoverTrigger>
-        <PopoverContent align={align} className={cn("p-0", contentClassName)} aria-label={contentLabel}>
+        <PopoverContent align={align} className={cn("p-0", contentClassName)} aria-label={delegraT(contentLabel)}>
           <FlyoutHeader className="flex items-center justify-between">
             <span>Filters</span>
             {active && onClear ? (
@@ -75,7 +76,7 @@ export function FilterGroup({ title, searchLabel, query, onQueryChange, children
     <section className="task-filter-group" aria-labelledby={headingId}>
       <h3 id={headingId}>{title}</h3>
       <div className="task-filter-group-body">
-        {searchLabel ? <div className="task-filter-search"><Search aria-hidden /><Input aria-label={`Search ${searchLabel}`} placeholder={`Search ${searchLabel}...`} value={query} onChange={event => onQueryChange?.(event.target.value)} /></div> : null}
+        {searchLabel ? <div className="task-filter-search"><Search aria-hidden /><Input aria-label={delegraT("Search {{label}}", { values: { label: searchLabel } })} placeholder={delegraT("Search {{label}}...", { values: { label: searchLabel } })} value={query} onChange={event => onQueryChange?.(event.target.value)} /></div> : null}
         <div className="task-filter-options" data-filter-options={optionsKey}>{children}</div>
       </div>
     </section>

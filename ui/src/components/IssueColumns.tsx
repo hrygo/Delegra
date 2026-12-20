@@ -26,31 +26,32 @@ import { Identity } from "./Identity";
 import { StatusIcon } from "./StatusIcon";
 import { Badge } from "@/components/ui/badge";
 import { taskStatusIconProps } from "@/lib/task-status-presentation";
+import { delegraT } from "@/i18n/delegra";
 
 export const issueTrailingColumns: InboxIssueColumn[] = ["assignee", "kickedOffBy", "project", "workspace", "parent", "labels", "updated"];
 
 const issueColumnLabels: Record<InboxIssueColumn, string> = {
-  status: "Status",
-  id: "ID",
-  assignee: "Responsible",
-  kickedOffBy: "Kicked off by",
-  project: "Project",
-  workspace: "Workspace",
-  parent: "Parent task",
-  labels: "Tags",
-  updated: "Last updated",
+  status: delegraT("Status"),
+  id: delegraT("ID"),
+  assignee: delegraT("Responsible"),
+  kickedOffBy: delegraT("Kicked off by"),
+  project: delegraT("Project"),
+  workspace: delegraT("Workspace"),
+  parent: delegraT("Parent task"),
+  labels: delegraT("Tags"),
+  updated: delegraT("Last updated"),
 };
 
 const issueColumnDescriptions: Record<InboxIssueColumn, string> = {
-  status: "Task state chip on the left edge.",
-  id: "Ticket identifier like PAP-1009.",
-  assignee: "Responsible agent or board user.",
-  kickedOffBy: "Board user or agent who created the task.",
-  project: "Linked project pill with its color.",
-  workspace: "Execution or project workspace used for the task.",
-  parent: "Parent task identifier and title.",
-  labels: "Task labels and tags.",
-  updated: "Latest visible activity time.",
+  status: delegraT("Task state chip on the left edge."),
+  id: delegraT("Ticket identifier like PAP-1009."),
+  assignee: delegraT("Responsible agent or board user."),
+  kickedOffBy: delegraT("Board user or agent who created the task."),
+  project: delegraT("Linked project pill with its color."),
+  workspace: delegraT("Execution or project workspace used for the task."),
+  parent: delegraT("Parent task identifier and title."),
+  labels: delegraT("Task labels and tags."),
+  updated: delegraT("Latest visible activity time."),
 };
 
 export function issueColumnDescription(
@@ -58,10 +59,10 @@ export function issueColumnDescription(
   presentation: "legacy" | "task" = "legacy",
 ): string {
   if (column === "id" && presentation === "task") {
-    return "Task identifier like PAP-1009 on the trailing edge.";
+    return delegraT("Task identifier like PAP-1009 on the trailing edge.");
   }
   if (column === "status" && presentation === "task") {
-    return "Task state icon on the leading edge.";
+    return delegraT("Task state icon on the leading edge.");
   }
   return issueColumnDescriptions[column];
 }
@@ -71,7 +72,7 @@ export function issueActivityTimestamp(issue: Issue): string {
 }
 
 export function issueActivityText(issue: Issue): string {
-  return `Updated ${issueActivityTimestamp(issue)}`;
+  return delegraT("Updated {{time}}", { values: { time: issueActivityTimestamp(issue) } });
 }
 
 function issueTrailingGridTemplate(columns: InboxIssueColumn[]): string {

@@ -811,7 +811,7 @@ export function Secrets() {
   const [newFolderError, setNewFolderError] = useState<string | null>(null);
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Secrets" }]);
+    setBreadcrumbs([{ label: "Secrets", translate: true }]);
   }, [setBreadcrumbs]);
 
   const secretsQuery = useQuery({

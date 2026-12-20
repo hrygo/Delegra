@@ -120,7 +120,7 @@ function OwnerDashboard({ selectedCompanyId, ownerUserId }: { selectedCompanyId:
   useAgentlessOnboardingAutoOpen();
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Dashboard" }]);
+    setBreadcrumbs([{ label: "Dashboard", translate: true }]);
   }, [setBreadcrumbs]);
 
   const overviewQuery = useQuery({

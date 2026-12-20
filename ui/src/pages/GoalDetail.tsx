@@ -120,8 +120,8 @@ export function GoalDetail() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Goals", href: "/goals" },
-      { label: goal?.title ?? goalId ?? "Goal" }
+      { label: "Goals", translate: true, href: "/goals" },
+      { label: goal?.title ?? goalId ?? "Goal", translate: !goal?.title && !goalId }
     ]);
   }, [setBreadcrumbs, goal, goalId]);
 

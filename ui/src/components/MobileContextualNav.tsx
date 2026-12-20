@@ -4,6 +4,7 @@ import { NavLink, useLocation } from "@/lib/router";
 import { Badge } from "@/components/ui/badge";
 import { SIDEBAR_SCROLL_RESET_STATE } from "@/lib/navigation-scroll";
 import { cn } from "@/lib/utils";
+import { delegraT } from "@/i18n/delegra";
 
 export interface MobileContextualNavItem {
   key: string;
@@ -85,7 +86,7 @@ export function MobileContextualNav({
                   {item.badge != null && item.badge > 0 ? (
                     <Badge
                       variant={item.badgeTone === "danger" ? "destructive" : "secondary"}
-                      aria-label={item.badgeLabel ? `${item.badge} ${item.badgeLabel}` : undefined}
+                      aria-label={item.badgeLabel ? delegraT("{{count}} {{label}}", { values: { count: item.badge, label: delegraT(item.badgeLabel) } }) : undefined}
                       className="px-1.5 py-0 text-(length:--text-nano) leading-tight tabular-nums"
                     >
                       {item.badge > 99 ? "99+" : item.badge}

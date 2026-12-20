@@ -404,11 +404,11 @@ function RoutineDetailPage({ companyId, routineId, view }: { companyId: string; 
     if (!routineTitle) return;
     setBreadcrumbs(
       view === "routine"
-        ? [{ label: "Routines", href: "/routines" }, { label: routineTitle }]
+        ? [{ label: "Routines", translate: true, href: "/routines" }, { label: routineTitle }]
         : [
-            { label: "Routines", href: "/routines" },
+            { label: "Routines", translate: true, href: "/routines" },
             { label: routineTitle, href: routinePath(routineId) },
-            { label: view === "history" ? "Version history" : "Audit log" },
+            { label: view === "history" ? "Version history" : "Audit log", translate: true },
           ],
     );
   }, [routineId, routineTitle, setBreadcrumbs, view]);
@@ -558,7 +558,7 @@ function RoutineDetailPage({ companyId, routineId, view }: { companyId: string; 
         hasMoreHistory={Boolean(historyQuery.hasNextPage)}
         loadingMoreHistory={historyQuery.isFetchingNextPage}
         onLoadMoreHistory={() => void historyQuery.fetchNextPage()}
-        historyLinkState={createIssueDetailLocationState(routine.title, routinePath(routine.id), "issues")}
+        historyLinkState={createIssueDetailLocationState(routine.title, routinePath(routine.id), "issues", { translate: false })}
         skippedRunCount={routine.recentRuns.filter((run) => run.status === "coalesced").length}
         instructionCommentCount={openCommentCount}
         onOpenInstructionComments={() => setCommentsOpen(true)}

@@ -24,8 +24,8 @@ export function AppsReview() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Plugins", href: "/apps" },
-      { label: "Reviews" },
+      { label: "Plugins", translate: true, href: "/apps" },
+      { label: "Reviews", translate: true },
     ]);
     return () => setBreadcrumbs([]);
   }, [setBreadcrumbs]);

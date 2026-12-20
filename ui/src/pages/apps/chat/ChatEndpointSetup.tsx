@@ -123,7 +123,7 @@ export function ChatConnectionPurpose({ provider, onChat, onTools, onClose, slac
 }) {
   const { setBreadcrumbs } = useBreadcrumbs();
   useEffect(() => {
-    setBreadcrumbs([{ label: "Plugins", href: "/apps" }, { label: "Choose connection" }]);
+    setBreadcrumbs([{ label: "Plugins", translate: true, href: "/apps" }, { label: "Choose connection", translate: true }]);
     return () => setBreadcrumbs([]);
   }, [setBreadcrumbs]);
   return (
@@ -220,8 +220,8 @@ function ChatSdkEndpointSetup() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Plugins", href: "/apps" },
-      { label: "Connect chat" },
+      { label: "Plugins", translate: true, href: "/apps" },
+      { label: "Connect chat", translate: true },
     ]);
     return () => setBreadcrumbs([]);
   }, [setBreadcrumbs]);

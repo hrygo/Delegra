@@ -2,6 +2,7 @@ import { isValidElement, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { TabBar, type TabSize } from "./TabBar";
 import { useSidebar } from "../context/SidebarContext";
+import { delegraT } from "@/i18n/delegra";
 
 export interface PageTabItem {
   value: string;
@@ -46,6 +47,10 @@ export function extractTabOptionText(label: ReactNode, fallback: string): string
   return text || fallback;
 }
 
+function localizeTabLabel(label: ReactNode): ReactNode {
+  return typeof label === "string" ? delegraT(label) : label;
+}
+
 export function PageTabBar({
   items,
   value,
@@ -63,11 +68,11 @@ export function PageTabBar({
           value={value}
           onChange={(e) => onValueChange(e.target.value)}
           className="h-9 w-full max-w-full appearance-none rounded-md border border-border bg-background bg-none pl-3 pr-9 py-1 text-base focus:outline-none focus:ring-1 focus:ring-ring"
-          aria-label={ariaLabel}
+          aria-label={delegraT(ariaLabel)}
         >
           {items.map((item) => (
             <option key={item.value} value={item.value}>
-              {extractTabOptionText(item.label, item.value)}
+              {extractTabOptionText(localizeTabLabel(item.label), item.value)}
             </option>
           ))}
         </select>
@@ -77,6 +82,11 @@ export function PageTabBar({
   }
 
   return (
-    <TabBar items={items} size={size} className={align === "start" ? "justify-start" : undefined} />
+    <TabBar
+      items={items.map((item) => ({ ...item, label: localizeTabLabel(item.label) }))}
+      size={size}
+      label={delegraT(ariaLabel)}
+      className={align === "start" ? "justify-start" : undefined}
+    />
   );
 }

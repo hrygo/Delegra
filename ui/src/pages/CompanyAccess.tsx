@@ -88,9 +88,9 @@ export function CompanyAccess() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: selectedCompany?.name ?? "Organization", href: "/dashboard" },
-      { label: "Settings", href: "/company/settings" },
-      { label: "Members" },
+      { label: selectedCompany?.name ?? "Organization", translate: !selectedCompany?.name, href: "/dashboard" },
+      { label: "Settings", translate: true, href: "/company/settings" },
+      { label: "Members", translate: true },
     ]);
   }, [selectedCompany?.name, setBreadcrumbs]);
 
@@ -613,8 +613,8 @@ export function CompanyAccessLegacyRoute() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Settings", href: "/company/settings" },
-      { label: "Access" },
+      { label: "Settings", translate: true, href: "/company/settings" },
+      { label: "Access", translate: true },
     ]);
   }, [setBreadcrumbs]);
 

@@ -1,4 +1,5 @@
 import { isAgentCreatedIssue, type ExternalObjectSummary, type Issue } from "@paperclipai/shared";
+import { delegraT } from "@/i18n/delegra";
 
 export type IssueFilterWorkspaceLookup = {
   mode?: string | null;
@@ -212,18 +213,19 @@ export const externalObjectFilterOrder = [
 ];
 
 const EXTERNAL_OBJECT_FILTER_LABELS: Record<string, string> = {
-  failed: "Any failed",
-  waiting: "Any waiting",
-  running: "Any running",
-  auth_required: "Auth required",
-  rate_limited: "Rate limited",
-  unreachable: "Unreachable",
-  stale: "Stale",
-  none: "No external objects",
+  failed: delegraT("Any failed"),
+  waiting: delegraT("Any waiting"),
+  running: delegraT("Any running"),
+  auth_required: delegraT("Auth required"),
+  rate_limited: delegraT("Rate limited"),
+  unreachable: delegraT("Unreachable"),
+  stale: delegraT("Stale"),
+  none: delegraT("No external objects"),
 };
 
 export function externalObjectFilterLabel(value: string): string {
-  return EXTERNAL_OBJECT_FILTER_LABELS[value] ?? issueFilterLabel(value);
+  const label = EXTERNAL_OBJECT_FILTER_LABELS[value];
+  return label ?? issueFilterLabel(value);
 }
 
 export const issueStatusOrder = ["in_progress", "monitoring", "todo", "backlog", "in_review", "blocked", "done", "cancelled"];
@@ -237,7 +239,7 @@ export const issueQuickFilterPresets = [
 ];
 
 export function issueFilterLabel(value: string): string {
-  return value.replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
+  return delegraT(value.replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()));
 }
 
 export function issueFilterArraysEqual(a: string[], b: string[]): boolean {

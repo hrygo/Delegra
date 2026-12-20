@@ -3,7 +3,8 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BreadcrumbProvider, buildDocumentTitle, useBreadcrumbs } from "./BreadcrumbContext";
+import { BreadcrumbProvider, buildDocumentTitle, resolveBreadcrumbLabel, useBreadcrumbs } from "./BreadcrumbContext";
+import { setDelegraLocale } from "@/i18n/delegra";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -148,6 +149,20 @@ describe("BreadcrumbContext", () => {
   it("omits blank company names from page titles", () => {
     expect(buildDocumentTitle([{ label: "Inbox" }], "  ")).toBe("Inbox • Paperclip");
     expect(buildDocumentTitle([], null)).toBe("Paperclip");
+  });
+
+  it("translates only breadcrumbs explicitly marked as static display copy", () => {
+    setDelegraLocale("zh-CN", { reload: false });
+    try {
+      expect(resolveBreadcrumbLabel({ label: "Inbox", translate: true })).toBe("收件箱");
+      expect(resolveBreadcrumbLabel({ label: "Inbox" })).toBe("Inbox");
+      expect(resolveBreadcrumbLabel({ label: "Inbox", translate: true, identifier: "PAP-1" })).toBe("Inbox");
+      expect(resolveBreadcrumbLabel({ label: "Settings", translate: false })).toBe("Settings");
+      expect(buildDocumentTitle([{ label: "Inbox", translate: true }])).toBe("收件箱 • Paperclip");
+      expect(buildDocumentTitle([{ label: "Acme", identifier: "ACME-1" }])).toBe("ACME-1 — Acme • Paperclip");
+    } finally {
+      setDelegraLocale("en", { reload: false });
+    }
   });
 
   it("updates the document title when tasks and identifiers change", () => {

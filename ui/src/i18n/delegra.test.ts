@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   DELEGRA_LOCALE_STORAGE_KEY,
+  delegraT,
+  getDelegraIntlLocale,
   getDelegraLocale,
   setDelegraLocale,
   translateDelegraMessage,
@@ -31,6 +33,9 @@ describe("Delegra display localization", () => {
 
   it("returns the English source for the English locale and unknown messages", () => {
     expect(translateDelegraMessage("Create task", "en", catalog)).toBe("Create task");
+    expect(
+      translateDelegraMessage("Assigned to {{name}}", "en", catalog, { values: { name: "Codex" } }),
+    ).toBe("Assigned to Codex");
     expect(translateDelegraMessage("Missing message", "zh-CN", catalog)).toBe("Missing message");
   });
 
@@ -41,6 +46,19 @@ describe("Delegra display localization", () => {
     expect(
       translateDelegraMessage("Assigned to {{name}}", "zh-CN", catalog, { values: { name: "Codex" } }),
     ).toBe("已分配给 Codex");
+  });
+
+  it("switches the Intl formatting locale with the display locale", () => {
+    expect(getDelegraIntlLocale()).toBe("en-US");
+    setDelegraLocale("zh-CN", { reload: false });
+    expect(getDelegraIntlLocale()).toBe("zh-CN");
+  });
+
+  it("applies the shipped zh-CN catalog to display copy and leaves unknown strings untouched", () => {
+    setDelegraLocale("zh-CN", { reload: false });
+    expect(delegraT("Inbox")).toBe("收件箱");
+    expect(delegraT("{{count}}m ago", { values: { count: 5 } })).toBe("5 分钟前");
+    expect(delegraT("Not in the catalog")).toBe("Not in the catalog");
   });
 
   it("persists a display-only locale and updates the document language", () => {

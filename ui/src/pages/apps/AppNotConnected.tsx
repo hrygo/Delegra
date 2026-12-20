@@ -83,9 +83,9 @@ export function AppNotConnected() {
   useEffect(() => {
     if (!activeTab) return;
     setBreadcrumbs([
-      { label: "Plugins", href: "/apps" },
+      { label: "Plugins", translate: true, href: "/apps" },
       { label: appName, href: appApplicationTabHref(applicationId, "permissions") },
-      { label: appTabLabel(activeTab) },
+      { label: appTabLabel(activeTab), translate: true },
     ]);
     return () => setBreadcrumbs([]);
   }, [setBreadcrumbs, appName, applicationId, activeTab]);

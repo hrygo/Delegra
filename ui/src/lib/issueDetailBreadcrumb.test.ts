@@ -131,6 +131,7 @@ describe("issueDetailBreadcrumb", () => {
     expect(readIssueDetailBreadcrumb("PAP-465", state, "?from=issues")).toEqual({
       label: "Inbox",
       href: "/inbox/mine",
+      translate: true,
     });
   });
 
@@ -138,6 +139,7 @@ describe("issueDetailBreadcrumb", () => {
     expect(readIssueDetailBreadcrumb("PAP-465", null, "?from=inbox")).toEqual({
       label: "Inbox",
       href: "/inbox",
+      translate: true,
     });
   });
 
@@ -152,6 +154,7 @@ describe("issueDetailBreadcrumb", () => {
     ).toEqual({
       label: "Inbox",
       href: "/PAP/inbox/unread",
+      translate: true,
     });
   });
 
@@ -163,7 +166,7 @@ describe("issueDetailBreadcrumb", () => {
     expect(
       readIssueDetailLocationState("PAP-465", null),
     ).toEqual({
-      issueDetailBreadcrumb: { label: "Inbox", href: "/inbox/mine" },
+      issueDetailBreadcrumb: { label: "Inbox", href: "/inbox/mine", translate: true },
       issueDetailSource: "inbox",
       issueDetailInboxQuickArchiveArmed: false,
     });

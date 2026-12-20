@@ -3,6 +3,7 @@ import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { delegraT } from "@/i18n/delegra";
 
 interface EmptyStateProps {
   /** Retained for callers that supplied a section icon before the shared brand artwork. */
@@ -31,6 +32,10 @@ export function EmptyState({
   onAction,
   hideActionIcon = false,
 }: EmptyStateProps) {
+  const localizedTitle = title ? delegraT(title) : undefined;
+  const localizedMessage = delegraT(message);
+  const localizedDescription = description ? delegraT(description) : undefined;
+  const localizedAction = action ? delegraT(action) : undefined;
   return (
     <div className="empty-state empty-state-artwork grid w-full flex-1 justify-items-center text-center" data-placement={placement}>
       <div className={cn("flex flex-col items-center justify-center gap-5", placement === "center" && "py-6")}>
@@ -38,14 +43,14 @@ export function EmptyState({
           {graphic ?? <span className="empty-state-logo" />}
         </div>
         <div className="max-w-md space-y-1.5">
-          {title && <p className="text-base font-semibold text-foreground">{title}</p>}
-          <p className="whitespace-pre-line text-sm text-muted-foreground">{message}</p>
-          {description && <p className="text-sm text-muted-foreground">{description}</p>}
+          {localizedTitle && <p className="text-base font-semibold text-foreground">{localizedTitle}</p>}
+          <p className="whitespace-pre-line text-sm text-muted-foreground">{localizedMessage}</p>
+          {localizedDescription && <p className="text-sm text-muted-foreground">{localizedDescription}</p>}
         </div>
-        {action && onAction && (
+        {localizedAction && onAction && (
           <Button onClick={onAction}>
             {!hideActionIcon && <Plus className="h-4 w-4 mr-1.5" />}
-            {action}
+            {localizedAction}
           </Button>
         )}
       </div>

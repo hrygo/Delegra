@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { delegraT } from "@/i18n/delegra";
 
 type SidebarSectionIcon = ComponentType<{ className?: string }>;
 
@@ -70,6 +71,7 @@ function SidebarSectionHeader({
 }: Pick<SidebarSectionProps, "collapsible" | "headerAction" | "label" | "menu">) {
   const { isMobile } = useSidebar();
   const [menuOpen, setMenuOpen] = useState(false);
+  const displayLabel = delegraT(label);
   const hasMenu = Boolean(
     menu && ((menu.actions?.length ?? 0) > 0 || (menu.radioChoices?.length ?? 0) > 0),
   );
@@ -87,7 +89,7 @@ function SidebarSectionHeader({
     "h-5 w-5 shrink-0 text-muted-foreground/60 transition-opacity hover:text-foreground data-[state=open]:opacity-100",
     headerControlVisibilityClassName,
   );
-  const headerContent = <span data-slot="sidebar-group-label" className={labelClassName}>{label}</span>;
+  const headerContent = <span data-slot="sidebar-group-label" className={labelClassName}>{displayLabel}</span>;
   const HeaderActionIcon = headerAction?.icon;
 
   const headingControl = hasMenu ? (
@@ -101,7 +103,7 @@ function SidebarSectionHeader({
             "hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
             menuOpen && "bg-accent/50",
           )}
-          aria-label={menu?.ariaLabel ?? `${label} actions`}
+          aria-label={menu?.ariaLabel ? delegraT(menu.ariaLabel) : delegraT("{{label}} actions", { values: { label: displayLabel } })}
         >
           {headerContent}
         </button>
@@ -115,7 +117,7 @@ function SidebarSectionHeader({
           const content = (
             <>
               {Icon ? <Icon className="size-4" /> : null}
-              <span>{action.label}</span>
+              <span>{delegraT(action.label)}</span>
             </>
           );
           if (action.href) {
@@ -135,11 +137,11 @@ function SidebarSectionHeader({
           <DropdownMenuRadioGroup
             value={menu.radioValue}
             onValueChange={menu.onRadioValueChange}
-            aria-label={menu.radioLabel}
+            aria-label={menu.radioLabel ? delegraT(menu.radioLabel) : undefined}
           >
             {menu.radioChoices.map((choice) => (
               <DropdownMenuRadioItem key={choice.value} value={choice.value}>
-                {choice.label}
+                {delegraT(choice.label)}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
@@ -159,7 +161,10 @@ function SidebarSectionHeader({
               type="button"
               data-slot="icon-button"
               className="absolute -left-4 flex h-5 w-5 items-center justify-center rounded-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
-              aria-label={collapsible.open ? `Collapse ${label}` : `Expand ${label}`}
+              aria-label={delegraT(
+                collapsible.open ? "Collapse {{label}}" : "Expand {{label}}",
+                { values: { label: displayLabel } },
+              )}
             >
               <ChevronRight className={caretClassName} aria-hidden="true" />
             </button>
@@ -171,7 +176,7 @@ function SidebarSectionHeader({
             variant="ghost"
             size="icon-xs"
             className={actionClassName}
-            aria-label={headerAction.ariaLabel}
+            aria-label={delegraT(headerAction.ariaLabel)}
             onClick={headerAction.onClick}
           >
             <HeaderActionIcon className="h-3.5 w-3.5" />

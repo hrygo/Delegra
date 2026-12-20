@@ -44,8 +44,8 @@ export function ProfileSettings() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Settings", href: "/company/settings" },
-      { label: "Profile" },
+      { label: "Settings", translate: true, href: "/company/settings" },
+      { label: "Profile", translate: true },
     ]);
   }, [setBreadcrumbs]);
 

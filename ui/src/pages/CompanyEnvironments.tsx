@@ -1361,11 +1361,11 @@ export function CompanyEnvironments({ mode = "list" }: CompanyEnvironmentsProps)
       (environmentFormBaselineKey !== null && environmentFormKey(environmentForm) !== environmentFormBaselineKey));
 
   useEffect(() => {
-    const crumbs = [
-      { label: "Settings", href: "/company/settings" },
+    const crumbs: { label: string; href?: string; translate?: boolean }[] = [
+      { label: "Settings", translate: true, href: "/company/settings" },
       isEnvironmentFormPage
-        ? { label: "Environments", href: ENVIRONMENTS_PATH }
-        : { label: "Environments" },
+        ? { label: "Environments", translate: true, href: ENVIRONMENTS_PATH }
+        : { label: "Environments", translate: true },
     ];
     if (mode === "create") crumbs.push({ label: "Add environment" });
     if (mode === "edit") crumbs.push({ label: "Edit environment" });

@@ -7,16 +7,40 @@ const SAFE_ATTRIBUTES = new Set([
   "aria-description",
   "aria-label",
   "aria-valuetext",
+  "badgeLabel",
+  "contentLabel",
   "description",
   "emptyMessage",
   "helperText",
+  "heading",
   "label",
+  "message",
   "placeholder",
+  "searchLabel",
+  "subtitle",
   "title",
   "tooltip",
 ]);
 
 const SKIP_ELEMENTS = new Set(["code", "pre", "script", "style", "textarea"]);
+// Object fields that hold display copy. Shared components translate these at
+// render time, so their literals must be valid catalog sources even when they
+// live in `.ts` data tables rather than JSX text.
+const DISPLAY_PROPERTY_KEYS = new Set([
+  "ariaLabel",
+  "badgeLabel",
+  "description",
+  "emptyMessage",
+  "heading",
+  "helperText",
+  "hint",
+  "label",
+  "message",
+  "placeholder",
+  "textBadge",
+  "title",
+  "tooltip",
+]);
 const INLINE_ELEMENTS = new Set([
   "a",
   "abbr",
@@ -50,7 +74,7 @@ const INLINE_ELEMENTS = new Set([
 const EXCLUDED_PATH_PATTERNS = [
   /\/ui\/src\/(?:artifact-directions|fixtures|storybook)\//,
   /\/ui\/src\/pages\/DesignGuide\.tsx$/,
-  /\.(?:test|stories)\.tsx$/,
+  /\.(?:test|stories)\.(?:ts|tsx)$/,
 ];
 
 function normalizedPath(filePath) {
@@ -60,6 +84,12 @@ function normalizedPath(filePath) {
 export function shouldTransformDelegraFile(filePath) {
   const normalized = normalizedPath(filePath);
   return normalized.includes("/ui/src/") && normalized.endsWith(".tsx")
+    && !EXCLUDED_PATH_PATTERNS.some((pattern) => pattern.test(normalized));
+}
+
+function shouldScanDelegraManualFile(filePath) {
+  const normalized = normalizedPath(filePath);
+  return normalized.includes("/ui/src/") && /\.(?:ts|tsx)$/.test(normalized)
     && !EXCLUDED_PATH_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
@@ -135,6 +165,24 @@ function isEmptyExpression(child) {
   return child.type === "JSXExpressionContainer" && child.expression?.type === "JSXEmptyExpression";
 }
 
+// Icon-only elements render no copy of their own. When a JSX element mixes
+// text with decorative children like `<PlusIcon /> New task`, the text is still
+// a standalone label and safe to localize. Longer mixed sentences such as
+// `Delete {name} permanently?` keep their per-child fallback behavior.
+function isDecorativeJsxChild(node) {
+  if (!node || (node.type !== "JSXElement" && node.type !== "JSXFragment")) return false;
+  for (const child of node.children ?? []) {
+    if (child.type === "JSXText") {
+      if (normalizeJsxText(child.value).length > 0) return false;
+    } else if (child.type === "JSXExpressionContainer") {
+      if (!isEmptyExpression(child)) return false;
+    } else if (child.type === "JSXElement" || child.type === "JSXFragment") {
+      if (!isDecorativeJsxChild(child)) return false;
+    }
+  }
+  return true;
+}
+
 export function findDelegraTranslationEdits(source, filePath) {
   if (!shouldTransformDelegraFile(filePath)) return { code: source, changed: false, messages: [] };
   const parsed = parseSync(filePath, source, { lang: "tsx", sourceType: "module" });
@@ -188,6 +236,16 @@ function analyzeDelegraParsedSource(source, parsed) {
         }
       }
 
+      // Render props and other JSX-valued attributes are part of the rendered
+      // tree too (e.g. `trailing={<>...</>}` or `controls={items.map(...)}`).
+      // Walk their expressions so standalone text inside them is localized.
+      for (const attribute of node.openingElement?.attributes ?? []) {
+        if (attribute.type !== "JSXAttribute") continue;
+        if (attribute.value?.type === "JSXExpressionContainer") {
+          visit(attribute.value.expression, false);
+        }
+      }
+
       const children = node.children ?? [];
       const meaningful = children.filter((child) => {
         if (child.type === "JSXText") return normalizeJsxText(child.value).length > 0;
@@ -196,8 +254,10 @@ function analyzeDelegraParsedSource(source, parsed) {
       const hasText = meaningful.some((child) => child.type === "JSXText");
       const hasNonText = meaningful.some((child) => child.type !== "JSXText");
       const mixedContent = hasText && hasNonText;
+      const decorativeOnly = hasNonText
+        && meaningful.filter((child) => child.type !== "JSXText").every(isDecorativeJsxChild);
 
-      if (!suppressText && !mixedContent) {
+      if (!suppressText && (!mixedContent || decorativeOnly)) {
         for (const child of children) {
           if (child.type !== "JSXText") continue;
           addEdit(
@@ -214,7 +274,7 @@ function analyzeDelegraParsedSource(source, parsed) {
         if (child.type === "JSXText") continue;
         if (child.type === "JSXElement" || child.type === "JSXFragment") {
           const childName = child.type === "JSXElement" ? elementName(child.openingElement?.name) : "";
-          visit(child, suppressText || (mixedContent && INLINE_ELEMENTS.has(childName)));
+          visit(child, suppressText || (mixedContent && !decorativeOnly && INLINE_ELEMENTS.has(childName)));
         } else {
           visit(child, false);
         }
@@ -283,7 +343,7 @@ function walkSourceFiles(directory, output = []) {
     const entryPath = path.join(directory, entry.name);
     if (entry.isDirectory()) {
       walkSourceFiles(entryPath, output);
-    } else if (entry.name.endsWith(".tsx")) {
+    } else if (/\.(?:ts|tsx)$/.test(entry.name)) {
       output.push(entryPath);
     }
   }
@@ -292,14 +352,18 @@ function walkSourceFiles(directory, output = []) {
 
 export function scanDelegraUiSources(rootDirectory) {
   const uiSource = path.join(rootDirectory, "ui", "src");
-  const files = walkSourceFiles(uiSource).filter(shouldTransformDelegraFile).sort();
+  const files = walkSourceFiles(uiSource).filter(shouldScanDelegraManualFile).sort();
   const messages = new Map();
   const manualSources = new Set();
   for (const filePath of files) {
     const source = fs.readFileSync(filePath, "utf8");
-    const parsed = parseSync(filePath, source, { lang: "tsx", sourceType: "module" });
+    const isTsx = filePath.endsWith(".tsx");
+    const parsed = parseSync(filePath, source, { lang: isTsx ? "tsx" : "ts", sourceType: "module" });
     if (parsed.errors?.length) continue;
     collectManualMessageSources(parsed.program, manualSources);
+    collectDisplayPropertySources(parsed.program, manualSources);
+    collectEmptyStateActionSources(parsed.program, manualSources);
+    if (!shouldTransformDelegraFile(filePath)) continue;
     const result = analyzeDelegraParsedSource(source, parsed);
     for (const message of result.messages) {
       const existing = messages.get(message.source);
@@ -348,6 +412,88 @@ function collectManualMessageSources(node, output) {
       for (const item of value) collectManualMessageSources(item, output);
     } else if (value && typeof value === "object") {
       collectManualMessageSources(value, output);
+    }
+  }
+}
+
+function collectStaticMessageValues(node, output) {
+  if (!node || typeof node !== "object") return;
+  if ((node.type === "Literal" || node.type === "StringLiteral") && typeof node.value === "string") {
+    output.add(node.value);
+    return;
+  }
+  if (node.type === "TemplateLiteral" && (node.expressions?.length ?? 0) === 0) {
+    const cooked = (node.quasis ?? []).map((quasi) => quasi.value?.cooked ?? "").join("");
+    if (cooked) output.add(cooked);
+    return;
+  }
+  if (node.type === "ConditionalExpression") {
+    collectStaticMessageValues(node.consequent, output);
+    collectStaticMessageValues(node.alternate, output);
+    return;
+  }
+  if (node.type === "LogicalExpression") {
+    collectStaticMessageValues(node.left, output);
+    collectStaticMessageValues(node.right, output);
+    return;
+  }
+  if (
+    node.type === "ParenthesizedExpression"
+    || node.type === "TSAsExpression"
+    || node.type === "TSNonNullExpression"
+    || node.type === "TSSatisfiesExpression"
+  ) {
+    collectStaticMessageValues(node.expression, output);
+  }
+}
+
+function collectDisplayPropertySources(node, output) {
+  if (!node || typeof node !== "object") return;
+  if (node.type === "Property") {
+    const keyName = node.key?.type === "Identifier"
+      ? node.key.name
+      : node.key?.type === "Literal"
+        ? node.key.value
+        : null;
+    if (typeof keyName === "string" && DISPLAY_PROPERTY_KEYS.has(keyName)) {
+      collectStaticMessageValues(node.value, output);
+    }
+  }
+  for (const [key, value] of Object.entries(node)) {
+    if (["start", "end", "type", "parent"].includes(key)) continue;
+    if (Array.isArray(value)) {
+      for (const item of value) collectDisplayPropertySources(item, output);
+    } else if (value && typeof value === "object") {
+      collectDisplayPropertySources(value, output);
+    }
+  }
+}
+
+// EmptyState translates its `action` prop at render time, so those CTA labels
+// are valid catalog sources even though `action` is not a generic safe JSX
+// attribute (it is also used for URLs and callbacks elsewhere).
+function collectEmptyStateActionSources(node, output) {
+  if (!node || typeof node !== "object") return;
+  if (node.type === "JSXElement") {
+    const name = elementName(node.openingElement?.name);
+    if (name === "EmptyState") {
+      for (const attribute of node.openingElement?.attributes ?? []) {
+        if (attribute.type !== "JSXAttribute" || attribute.name?.type !== "JSXIdentifier") continue;
+        if (attribute.name.name !== "action") continue;
+        if (attribute.value?.type === "JSXExpressionContainer") {
+          collectStaticMessageValues(attribute.value.expression, output);
+        } else {
+          collectStaticMessageValues(attribute.value, output);
+        }
+      }
+    }
+  }
+  for (const [key, value] of Object.entries(node)) {
+    if (["start", "end", "type", "parent"].includes(key)) continue;
+    if (Array.isArray(value)) {
+      for (const item of value) collectEmptyStateActionSources(item, output);
+    } else if (value && typeof value === "object") {
+      collectEmptyStateActionSources(value, output);
     }
   }
 }

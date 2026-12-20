@@ -1132,9 +1132,9 @@ export function CompanyImport() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: selectedCompany?.name ?? "Company", href: "/dashboard" },
-      { label: "Settings", href: "/company/settings" },
-      { label: "Import" },
+      { label: selectedCompany?.name ?? "Company", translate: !selectedCompany?.name, href: "/dashboard" },
+      { label: "Settings", translate: true, href: "/company/settings" },
+      { label: "Import", translate: true },
     ]);
   }, [selectedCompany?.name, setBreadcrumbs]);
 

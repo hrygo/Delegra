@@ -1,3 +1,5 @@
+import { delegraT } from "@/i18n/delegra";
+
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -9,23 +11,23 @@ export function timeAgo(date: Date | string): string {
   const then = new Date(date).getTime();
   const seconds = Math.round((now - then) / 1000);
 
-  if (seconds < MINUTE) return "just now";
+  if (seconds < MINUTE) return delegraT("just now");
   if (seconds < HOUR) {
     const m = Math.floor(seconds / MINUTE);
-    return `${m}m ago`;
+    return delegraT("{{count}}m ago", { values: { count: m } });
   }
   if (seconds < DAY) {
     const h = Math.floor(seconds / HOUR);
-    return `${h}h ago`;
+    return delegraT("{{count}}h ago", { values: { count: h } });
   }
   if (seconds < WEEK) {
     const d = Math.floor(seconds / DAY);
-    return `${d}d ago`;
+    return delegraT("{{count}}d ago", { values: { count: d } });
   }
   if (seconds < MONTH) {
     const w = Math.floor(seconds / WEEK);
-    return `${w}w ago`;
+    return delegraT("{{count}}w ago", { values: { count: w } });
   }
   const mo = Math.floor(seconds / MONTH);
-  return `${mo}mo ago`;
+  return delegraT("{{count}}mo ago", { values: { count: mo } });
 }

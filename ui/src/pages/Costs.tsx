@@ -239,7 +239,7 @@ export function Costs({
   } = useDateRange();
 
   useEffect(() => {
-    if (!embedded) setBreadcrumbs([{ label: "Costs" }]);
+    if (!embedded) setBreadcrumbs([{ label: "Costs", translate: true }]);
   }, [embedded, setBreadcrumbs]);
 
   useEffect(() => {

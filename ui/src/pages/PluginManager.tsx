@@ -101,9 +101,9 @@ export function PluginManager() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: selectedCompany?.name ?? "Organization", href: "/dashboard" },
-      { label: "Settings", href: "/company/settings" },
-      { label: "System plugins" },
+      { label: selectedCompany?.name ?? "Organization", translate: !selectedCompany?.name, href: "/dashboard" },
+      { label: "Settings", translate: true, href: "/company/settings" },
+      { label: "System plugins", translate: true },
     ]);
   }, [selectedCompany?.name, setBreadcrumbs]);
 
