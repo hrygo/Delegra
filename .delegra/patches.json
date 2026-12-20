@@ -1297,13 +1297,14 @@
         "2c931128c38f79402b00954afda5e20d641474f7",
         "1f70f2134c85874bc31f6ad2ed726a25df9f69f7",
         "8ce3a29d77d93f07ab880f1595865d48b1895863",
-        "9eb7d72efd6c61ed1445aa061c0fec85d46fd74a"
+        "9eb7d72efd6c61ed1445aa061c0fec85d46fd74a",
+        "bc3432d90f8077036517eabd7e69cf8a6dda7a56"
       ],
       "owner": "hrygo",
       "reviewBy": "2027-01-12",
       "verifiedAt": "2026-12-20",
       "retireWhen": "An accepted upstream stable release provides a first-class localization surface and an official zh-CN locale pack that can replace the fork-owned display transform, or Delegra retires its Chinese UI requirement.",
-      "notes": "Adds the fork-owned source-text zh-CN catalog, build-time display transform, local locale preference, auth/account-menu language switch, and validation tooling under .delegra/i18n. Production builds default to zh-CN; development and NODE_ENV=test builds stay English unless DELEGRA_DEFAULT_LOCALE overrides them. Locale strings are display-only and UI data objects/API payloads are not transformed. English-locale interpolation preserves runtime values in accessibility labels and badges. Verified the catalog gate (5,767 translated / 5,806 transformable UI messages, 99.3% coverage), 34 focused Vitest tests, UI typecheck, UI build, token gates, and real-browser checks of the dashboard, tasks page, workspace menu, agents page, and command palette."
+      "notes": "Adds the fork-owned source-text zh-CN catalog, build-time display transform, local locale preference, auth/account-menu language switch, and validation tooling under .delegra/i18n. Production builds default to zh-CN; development and NODE_ENV=test builds stay English unless DELEGRA_DEFAULT_LOCALE overrides them. Locale strings are display-only and UI data objects/API payloads are not transformed. English-locale interpolation preserves runtime values in accessibility labels and badges. Breadcrumb state marks static source labels for translation without changing optional header-seed serialization. Verified the catalog gate (5,767 translated / 5,806 transformable UI messages, 99.3% coverage), 43 focused Vitest tests across 6 files, UI typecheck, UI build, token gates, and real-browser checks of the dashboard, tasks page, workspace menu, agents page, and command palette."
     }
   ],
   "previousStableBases": [
