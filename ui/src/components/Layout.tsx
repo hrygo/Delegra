@@ -68,6 +68,7 @@ import {
 import { cn } from "../lib/utils";
 import { NotFoundPage } from "../pages/NotFound";
 import { PluginSlotMount, resolveRouteSidebarSlot, usePluginSlots } from "../plugins/slots";
+import { delegraT } from "@/i18n/delegra";
 
 function getCompanyRouteSegment(pathname: string, companyPrefix: string | undefined): string | null {
   return getCompanyPathSegments(pathname, companyPrefix)[0]?.toLowerCase() ?? null;
@@ -262,16 +263,16 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
     <AppsMobileNav />
   ) : null;
   const mobileDrawerContextualLabel = isAgentChatRoute
-    ? "Chats"
+    ? delegraT("Chats")
     : shellRoute.builtInContextualSurface === "agent"
-      ? "Agent"
+      ? delegraT("Agent")
       : isCompanySettingsRoute
-        ? "Settings"
+        ? delegraT("Settings")
         : appDetailApplicationId || isAppsRoute || isToolsRoute
-          ? "Apps"
+          ? delegraT("Apps")
           : shellRoute.builtInContextualSurface === "skills"
-            ? "Skills"
-            : routeSidebarSlot?.displayName ?? "Section";
+            ? delegraT("Skills")
+            : routeSidebarSlot?.displayName ?? delegraT("Section");
   const defaultMobileDrawerPane: "workspace" | "contextual" =
     hasSecondarySidebar && mobileContextualNav == null ? "contextual" : "workspace";
   const [mobileDrawerPane, setMobileDrawerPane] = useState<"workspace" | "contextual">(defaultMobileDrawerPane);

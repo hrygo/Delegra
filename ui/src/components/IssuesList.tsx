@@ -73,6 +73,7 @@ import {
   issueActivityTimestamp,
   issueTrailingColumns,
 } from "./IssueColumns";
+import { delegraT } from "@/i18n/delegra";
 import { StatusIcon } from "./StatusIcon";
 import { EmptyState } from "./EmptyState";
 import { TaskListPagination } from "./TaskListPagination";
@@ -150,14 +151,14 @@ function findIssuesScrollContainer(element: HTMLElement | null): HTMLElement | n
 }
 const boardIssueStatuses = [...ISSUE_STATUSES, "monitoring"] as const;
 const issueStatusLabels: Record<IssueDisplayStatus, string> = {
-  backlog: "Backlog",
-  todo: "Todo",
-  in_progress: "In progress",
-  monitoring: "Monitoring",
-  in_review: "In review",
-  done: "Done",
-  blocked: "Blocked",
-  cancelled: "Cancelled",
+  backlog: delegraT("Backlog"),
+  todo: delegraT("Todo"),
+  in_progress: delegraT("In progress"),
+  monitoring: delegraT("Monitoring"),
+  in_review: delegraT("In review"),
+  done: delegraT("Done"),
+  blocked: delegraT("Blocked"),
+  cancelled: delegraT("Cancelled"),
 };
 const progressSegmentClasses: Record<IssueDisplayStatus, string> = {
   backlog: "bg-muted-foreground/40",
@@ -321,7 +322,7 @@ export function issueAgeBucket(date: Date | string, now: number = Date.now()): 0
 }
 
 export function issueAgeSeparatorLabel(bucket: 1 | 2): string {
-  return bucket === 1 ? "Older than a day" : "Older than a week";
+  return delegraT(bucket === 1 ? "Older than a day" : "Older than a week");
 }
 
 export function issueAgeBucketsCrossed(
@@ -642,28 +643,26 @@ function SubIssueProgressSummaryStrip({
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
             <span className="font-medium text-foreground">
-              {summary.doneCount}/{summary.totalCount} done
+              {delegraT("{{done}}/{{total}} done", { values: { done: summary.doneCount, total: summary.totalCount } })}
             </span>
             <span className="text-muted-foreground">
-              {summary.inProgressCount} in progress
+              {delegraT("{{count}} in progress", { values: { count: summary.inProgressCount } })}
             </span>
             <span className="text-muted-foreground">
-              {summary.blockedCount} blocked
+              {delegraT("{{count}} blocked", { values: { count: summary.blockedCount } })}
             </span>
             {showCostSummary && (
               <>
                 <span
                   className="text-muted-foreground tabular-nums"
-                  title={`${costSummary.runCount.toLocaleString()} run${
-                    costSummary.runCount === 1 ? "" : "s"
-                  } across ${costSummary.issueCount} sub-task${
-                    costSummary.issueCount === 1 ? "" : "s"
-                  }`}
+                  title={delegraT("{{runs}} runs across {{tasks}} sub-tasks", {
+                    values: { runs: costSummary.runCount.toLocaleString(), tasks: costSummary.issueCount },
+                  })}
                 >
-                  {formatTokens(totalTokens)} tokens
+                  {delegraT("{{count}} tokens", { values: { count: formatTokens(totalTokens) } })}
                 </span>
                 <span className="text-muted-foreground tabular-nums">
-                  {formatDurationMs(costSummary.runtimeMs)} runtime
+                  {delegraT("{{duration}} runtime", { values: { duration: formatDurationMs(costSummary.runtimeMs) } })}
                 </span>
               </>
             )}
@@ -692,7 +691,7 @@ function SubIssueProgressSummaryStrip({
           {target && targetIssue ? (
             <>
               <div className="text-xs font-medium text-muted-foreground">
-                {target.kind === "next" ? "Next up" : "Waiting on blockers"}
+                {delegraT(target.kind === "next" ? "Next up" : "Waiting on blockers")}
               </div>
               <Link
                 to={createIssueDetailPath(targetPathId)}
@@ -1126,7 +1125,7 @@ function StreamlinedIssuesList({
     if (currentUserId) {
       options.set(`user:${currentUserId}`, {
         id: `user:${currentUserId}`,
-        label: currentUserId === "local-board" ? "Board" : "Me",
+        label: currentUserId === "local-board" ? delegraT("Board") : delegraT("Me"),
         kind: "user",
         searchText: currentUserId === "local-board" ? "board me human local-board" : `me board human ${currentUserId}`,
       });
@@ -1289,8 +1288,8 @@ function StreamlinedIssuesList({
     return sortIssues(filteredByControls, viewState, issue => {
       const parent = issue.parentId ? byId.get(issue.parentId) : null;
       return {
-        createdBy: issue.createdByAgentId ? agentName(issue.createdByAgentId) ?? "Unknown agent" : companyUserLabelMap.get(issue.createdByUserId ?? "") ?? "Board",
-        assignee: issue.assigneeAgentId ? agentName(issue.assigneeAgentId) ?? "Unknown agent" : companyUserLabelMap.get(issue.assigneeUserId ?? "") ?? null,
+        createdBy: issue.createdByAgentId ? agentName(issue.createdByAgentId) ?? delegraT("Unknown agent") : companyUserLabelMap.get(issue.createdByUserId ?? "") ?? delegraT("Board"),
+        assignee: issue.assigneeAgentId ? agentName(issue.assigneeAgentId) ?? delegraT("Unknown agent") : companyUserLabelMap.get(issue.assigneeUserId ?? "") ?? null,
         project: projectById.get(issue.projectId ?? "")?.name,
         parentTask: parent ? `${parent.identifier} ${parent.title}` : null,
         updated: issueUpdatedTime(issue),
@@ -1420,7 +1419,7 @@ function StreamlinedIssuesList({
         })
         .map((key) => ({
           key,
-          label: key === "__no_workspace" ? "No Workspace" : (workspaceNameMap.get(key) ?? key.slice(0, 8)),
+          label: key === "__no_workspace" ? delegraT("No Workspace") : (workspaceNameMap.get(key) ?? key.slice(0, 8)),
           items: groups[key]!,
         }));
     }
@@ -1436,7 +1435,7 @@ function StreamlinedIssuesList({
         })
         .map((key) => ({
           key,
-          label: key === "__no_project" ? "No Project" : (projectById.get(key)?.name ?? key.slice(0, 8)),
+          label: key === "__no_project" ? delegraT("No Project") : (projectById.get(key)?.name ?? key.slice(0, 8)),
           items: groups[key]!,
         }));
     }
@@ -1451,7 +1450,7 @@ function StreamlinedIssuesList({
         })
         .map((key) => ({
           key,
-          label: key === "__no_parent" ? "No Parent" : (issueTitleMap.get(key) ?? key.slice(0, 8)),
+          label: key === "__no_parent" ? delegraT("No Parent") : (issueTitleMap.get(key) ?? key.slice(0, 8)),
           items: groups[key]!,
         }));
     }
@@ -1464,9 +1463,9 @@ function StreamlinedIssuesList({
       key,
       label:
         key === "__unassigned"
-          ? "Unassigned"
+          ? delegraT("Unassigned")
           : key.startsWith("__user:")
-            ? (formatAssigneeUserLabel(key.slice("__user:".length), currentUserId, companyUserLabelMap) ?? "User")
+            ? (formatAssigneeUserLabel(key.slice("__user:".length), currentUserId, companyUserLabelMap) ?? delegraT("User"))
             : (agentName(key) ?? key.slice(0, 8)),
       items: groups[key]!,
     }));
@@ -1839,8 +1838,12 @@ function StreamlinedIssuesList({
     viewState.groupBy,
   ]);
 
-  const createActionLabel = createIssueLabel ? `Create ${createIssueLabel}` : "Create Task";
-  const createButtonLabel = createIssueLabel ? `New ${createIssueLabel}` : "New Task";
+  const createActionLabel = createIssueLabel
+    ? delegraT("Create {{label}}", { values: { label: createIssueLabel } })
+    : delegraT("Create Task");
+  const createButtonLabel = createIssueLabel
+    ? delegraT("New {{label}}", { values: { label: createIssueLabel } })
+    : delegraT("New Task");
   const openCreateIssueDialog = useCallback((group?: { key: string; items: Issue[] }) => {
     openNewIssue(newIssueDefaults(group));
   }, [newIssueDefaults, openNewIssue]);
@@ -1895,7 +1898,7 @@ function StreamlinedIssuesList({
       {/* Toolbar */}
       <IssuesToolbar
         className="paperclip-task-list-toolbar"
-        ariaLabel={toolbarPresentation === "collection" ? "Task controls" : undefined}
+        ariaLabel={toolbarPresentation === "collection" ? delegraT("Task controls") : undefined}
         context={toolbarContext ? (
           <div className="flex min-w-0 items-center gap-2">
             {toolbarContext}
@@ -1950,7 +1953,7 @@ function StreamlinedIssuesList({
               size="icon"
               className={cn("hidden h-8 w-8 shrink-0 sm:inline-flex", viewState.nestingEnabled && "bg-accent")}
               onClick={() => updateView({ nestingEnabled: !viewState.nestingEnabled })}
-              title={viewState.nestingEnabled ? "Disable parent-child nesting" : "Enable parent-child nesting"}
+              title={delegraT(viewState.nestingEnabled ? "Disable parent-child nesting" : "Enable parent-child nesting")}
             >
               <ListTree className="h-3.5 w-3.5" />
             </Button>
@@ -1964,7 +1967,7 @@ function StreamlinedIssuesList({
                 size="icon"
                 className={cn("h-8 w-8 shrink-0", boardCompactCards && "bg-accent")}
                 onClick={() => updateView({ boardCardDensity: boardCompactCards ? "comfortable" : "compact" })}
-                title={boardCompactCards ? "Use comfortable cards" : "Use compact cards"}
+                title={delegraT(boardCompactCards ? "Use comfortable cards" : "Use compact cards")}
               >
                 <ChevronsDownUp className="h-3.5 w-3.5" />
               </Button>
@@ -1974,7 +1977,7 @@ function StreamlinedIssuesList({
                 size="icon"
                 className={cn("h-8 w-8 shrink-0", boardCollapsedStatuses.length > 0 && "bg-accent")}
                 onClick={() => updateView({ boardColdLaneMode: boardCollapsedStatuses.length > 0 ? "expanded" : "collapsed" })}
-                title={boardCollapsedStatuses.length > 0 ? "Expand cold lanes" : "Collapse cold lanes"}
+                title={delegraT(boardCollapsedStatuses.length > 0 ? "Expand cold lanes" : "Collapse cold lanes")}
               >
                 <PanelTopClose className="h-3.5 w-3.5" />
               </Button>
@@ -2074,12 +2077,12 @@ function StreamlinedIssuesList({
                 <div className="p-2 space-y-0.5">
                   {/* PAP-411: "priority" sort option hidden behind SHOW_TASK_PRIORITY_UI (comparator stays dormant). */}
                   {([
-                    ["workflow", "Workflow"],
-                    ["status", "Status"],
-                    ["priority", "Priority"],
-                    ["title", "Title"],
-                    ["created", "Created"],
-                    ["updated", "Updated"],
+                    ["workflow", delegraT("Workflow")],
+                    ["status", delegraT("Status")],
+                    ["priority", delegraT("Priority")],
+                    ["title", delegraT("Title")],
+                    ["created", delegraT("Created")],
+                    ["updated", delegraT("Updated")],
                   ] as const)
                     .filter(([field]) => SHOW_TASK_PRIORITY_UI || field !== "priority")
                     .map(([field, label]) => (
@@ -2121,13 +2124,13 @@ function StreamlinedIssuesList({
                 <div className="p-2 space-y-0.5">
                   {/* PAP-411: "priority" group-by option hidden behind SHOW_TASK_PRIORITY_UI (group logic stays dormant). */}
                   {([
-                    ["status", "Status"],
-                    ["priority", "Priority"],
-                    ["assignee", "Responsible"],
-                    ["project", "Project"],
-                    ["workspace", "Workspace"],
-                    ["parent", "Parent Task"],
-                    ["none", "None"],
+                    ["status", delegraT("Status")],
+                    ["priority", delegraT("Priority")],
+                    ["assignee", delegraT("Responsible")],
+                    ["project", delegraT("Project")],
+                    ["workspace", delegraT("Workspace")],
+                    ["parent", delegraT("Parent Task")],
+                    ["none", delegraT("None")],
                   ] as const)
                     .filter(([value]) => SHOW_TASK_PRIORITY_UI || value !== "priority")
                     .map(([value, label]) => (
@@ -2155,18 +2158,18 @@ function StreamlinedIssuesList({
       {error ? <QueryErrorState error={error} action="load tasks" onRetry={onRetry} retrying={retrying} /> : null}
       {externalObjectFilterError && (
         <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-          <p>Unable to filter tasks by external status: {describeError(externalObjectFilterError).body}</p>
+          <p>{delegraT("Unable to filter tasks by external status:")} {describeError(externalObjectFilterError).body}</p>
           <Button variant="outline" size="sm" onClick={retryExternalObjectSummaries}>Retry external statuses</Button>
         </div>
       )}
       {!searchWithinLoadedIssues && normalizedIssueSearch.length > 0 && searchedIssues.length === ISSUE_SEARCH_RESULT_LIMIT && (
         <p className="text-xs text-muted-foreground">
-          Showing up to {ISSUE_SEARCH_RESULT_LIMIT} matches. Refine the search to narrow further.
+          {delegraT("Showing up to {{limit}} matches. Refine the search to narrow further.", { values: { limit: ISSUE_SEARCH_RESULT_LIMIT } })}
         </p>
       )}
       {boardColumnLimitReached && (
         <p className="text-xs text-muted-foreground">
-          Some board columns are showing up to {ISSUE_BOARD_COLUMN_RESULT_LIMIT} tasks. Refine filters or search to reveal the rest.
+          {delegraT("Some board columns are showing up to {{limit}} tasks. Refine filters or search to reveal the rest.", { values: { limit: ISSUE_BOARD_COLUMN_RESULT_LIMIT } })}
         </p>
       )}
       {hierarchy.error ? <div role="alert" className="flex items-center gap-2 text-sm text-destructive"><p>{describeError(hierarchy.error, { action: "load task hierarchy" }).body}</p><Button variant="outline" size="sm" onClick={hierarchy.refetch}>Retry hierarchy</Button></div> : null}
@@ -2298,14 +2301,14 @@ function StreamlinedIssuesList({
                       if (!blockerIssue) return null;
                       const label = blockerIssue.identifier ?? blockerIssue.id.slice(0, 8);
                       const blockerStep = checklistMeta?.stepNumberByIssueId.get(blockerId);
-                      const blockerStepSuffix = blockerStep ? ` \u00b7 step ${blockerStep}` : "";
-                      return { blockerId, chipLabel: `blocked by ${label}${blockerStepSuffix}` };
+                      const blockerStepSuffix = blockerStep ? delegraT(" \u00b7 step {{step}}", { values: { step: blockerStep } }) : "";
+                      return { blockerId, chipLabel: `${delegraT("blocked by {{label}}", { values: { label } })}${blockerStepSuffix}` };
                     })
                     .filter((chip): chip is { blockerId: string; chipLabel: string } => chip !== null);
                   const firstVisibleBlockerChip = visibleBlockerChips[0] ?? null;
                   const additionalVisibleBlockerCount = Math.max(visibleBlockerChips.length - 1, 0);
                   const additionalVisibleBlockerLabel = additionalVisibleBlockerCount > 0
-                    ? ` ... and ${additionalVisibleBlockerCount} more`
+                    ? delegraT(" ... and {{count}} more", { values: { count: additionalVisibleBlockerCount } })
                     : "";
                   const firstVisibleBlockerDisplayLabel = firstVisibleBlockerChip
                     ? `${firstVisibleBlockerChip.chipLabel}${additionalVisibleBlockerLabel}`
@@ -2372,8 +2375,8 @@ function StreamlinedIssuesList({
                             {hasChildren && !isExpanded ? (
                               <span className="ml-1.5 text-xs text-muted-foreground">
                                 {enableAgentCreatedVisibilityFilter
-                                  ? "(sub-tasks)"
-                                  : `(${totalDescendants} sub-task${totalDescendants !== 1 ? "s" : ""})`}
+                                  ? delegraT("(sub-tasks)")
+                                  : delegraT("({{count}} sub-tasks)", { values: { count: totalDescendants } })}
                               </span>
                             ) : null}
                             {issueBadge ? (
@@ -2411,7 +2414,7 @@ function StreamlinedIssuesList({
                               type="button"
                               data-slot="icon-button"
                               className="inline-flex h-4 w-4 shrink-0 items-center justify-center"
-                              aria-label={isExpanded ? "Collapse sub-tasks" : "Expand sub-tasks"}
+                              aria-label={delegraT(isExpanded ? "Collapse sub-tasks" : "Expand sub-tasks")}
                               onClick={toggleCollapse}
                             >
                               <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", isExpanded && "rotate-90")} />
@@ -2681,7 +2684,9 @@ function StreamlinedIssuesList({
           {(remainingIssueRowCount > 0 || hasMoreHierarchyRows || hasMoreIssues || isLoadingMoreIssues || Boolean(loadMoreIssuesError)) && (
             <div className="py-2" data-testid="issues-load-more-sentinel">
               {remainingIssueRowCount > 0 && <p className="text-xs text-muted-foreground">
-                {`Rendering ${Math.min(renderedIssueRowLimit, visibleListRowCount)} of ${visibleListRowCount} tasks`}
+                {delegraT("Rendering {{shown}} of {{total}} tasks", {
+                  values: { shown: Math.min(renderedIssueRowLimit, visibleListRowCount), total: visibleListRowCount },
+                })}
               </p>}
               {pagination}
             </div>

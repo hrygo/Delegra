@@ -1,9 +1,13 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
   delegraI18nPlugin,
   findDelegraTranslationEdits,
   resolveDelegraDefaultLocale,
+  scanDelegraUiSources,
   transformDelegraSource,
 } from "../../../.delegra/i18n/vite-plugin.mjs";
 
@@ -55,6 +59,19 @@ describe("Delegra build-time display localization", () => {
     expect(findDelegraTranslationEdits(source, fileName).changed).toBe(false);
   });
 
+  it("localizes labels that mix text with decorative icon elements", () => {
+    const source = [
+      "export function Example() {",
+      '  return <button><PlusIcon aria-hidden />New task</button>;',
+      "}",
+    ].join("\n");
+
+    const result = findDelegraTranslationEdits(source, fileName);
+
+    expect(result.messages.map((message) => message.source)).toEqual(["New task"]);
+    expect(result.code).toContain('<PlusIcon aria-hidden />{__delegraT("New task")}</button>');
+  });
+
   it("does not translate data attributes, hrefs, or code samples", () => {
     const source = [
       "export function Example() {",
@@ -82,6 +99,48 @@ describe("Delegra build-time display localization", () => {
     expect(result.messages.map((message) => message.source).sort()).toEqual(["Save & exit", "Settings"]);
     expect(result.code).toContain('{__delegraT("Save & exit")}</button>');
     expect(result.code).not.toContain('__delegraT("Save &amp; exit")');
+  });
+
+  it("localizes standalone text inside JSX-valued render props", () => {
+    const source = [
+      "export function Example() {",
+      '  return <Panel trailing={<><span>Done</span><button title="Save">Save changes</button></>} />;',
+      "}",
+    ].join("\n");
+
+    const result = findDelegraTranslationEdits(source, fileName);
+
+    expect(result.messages.map((message) => message.source).sort()).toEqual([
+      "Done",
+      "Save",
+      "Save changes",
+    ]);
+    expect(result.code).toContain('{__delegraT("Done")}');
+    expect(result.code).toContain('title={__delegraT("Save")}');
+    expect(result.code).toContain('{__delegraT("Save changes")}</button>');
+  });
+
+  it("collects explicit delegraT literals and object display fields from .ts modules", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "delegra-i18n-scan-"));
+    fs.mkdirSync(path.join(root, "ui/src/lib"), { recursive: true });
+    fs.writeFileSync(
+      path.join(root, "ui/src/lib/labels.ts"),
+      [
+        'export const labels = { label: "Save changes", description: "Edit the widget" };',
+        'export const other = delegraT("Open settings");',
+        'export const passthrough = { dataKey: "Not display copy" };',
+      ].join("\n"),
+    );
+    try {
+      const scan = scanDelegraUiSources(root);
+      expect([...scan.manualSources].sort()).toEqual([
+        "Edit the widget",
+        "Open settings",
+        "Save changes",
+      ]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("does not rewrite UI data objects that may feed API payloads", () => {

@@ -9,6 +9,7 @@ import { allTaskListColumns, defaultTaskListColumns, reorderTaskListColumns, tas
 import { CellMarquee } from "./CellMarquee";
 import { FlyoutAppearanceProvider, FlyoutHeader, FlyoutOptions } from "./ui/flyout";
 import { useHorizontalScrollEdges } from "@/hooks/useHorizontalScrollEdges";
+import { delegraT } from "@/i18n/delegra";
 
 export { taskListColumns } from "../lib/task-list";
 export type { TaskListColumnId, TaskListSort } from "../lib/task-list";
@@ -76,6 +77,7 @@ function SortableColumnHeader({ id, label, start, sort, onSortChange, onColumnOr
   const sortable = useSortable({ id, disabled: !onColumnOrderChange, transition: null });
   const active = sort?.column === id;
   const direction = active && sort.direction === "ascending" ? "descending" : "ascending";
+  const displayLabel = delegraT(label);
   return (
     <span
       ref={sortable.setNodeRef}
@@ -96,7 +98,9 @@ function SortableColumnHeader({ id, label, start, sort, onSortChange, onColumnOr
           {...sortable.listeners}
           type="button" variant="ghost" size="sm" className="task-list-sort-button"
           data-active={active || undefined} data-reorderable={Boolean(onColumnOrderChange)}
-          aria-label={onSortChange ? `${label}: sort ${direction}` : label}
+          aria-label={onSortChange
+            ? delegraT("{{label}}: sort {{direction}}", { values: { label: displayLabel, direction: direction === "ascending" ? delegraT("ascending") : delegraT("descending") } })
+            : displayLabel}
           aria-describedby={onColumnOrderChange ? helpId : undefined}
           aria-keyshortcuts={onColumnOrderChange ? "Alt+ArrowLeft Alt+ArrowRight" : undefined}
           onClick={() => onSortChange?.({ column: id, direction })}
@@ -107,12 +111,12 @@ function SortableColumnHeader({ id, label, start, sort, onSortChange, onColumnOr
             if (target) onColumnOrderChange(reorderTaskListColumns(order, id, target));
           }}
         >
-          <span>{label}</span>
+          <span>{displayLabel}</span>
           {active ? sort.direction === "ascending"
             ? <ArrowUp className="size-3" data-slot="task-list-sort-direction" aria-hidden />
             : <ArrowDown className="size-3" data-slot="task-list-sort-direction" aria-hidden /> : null}
         </Button>
-      ) : label}
+      ) : displayLabel}
     </span>
   );
 }
@@ -131,7 +135,7 @@ export function TaskListColumnHeader({ sort, onSortChange, onColumnOrderChange }
       return targets.length ? targets : closestCenter(args);
     }} onDragEnd={({ active, over }) => {
       if (over) onColumnOrderChange?.(reorderTaskListColumns(order, active.id as TaskListColumnId, over.id as TaskListColumnId));
-    }} accessibility={{ screenReaderInstructions: { draggable: "Click to sort. Drag horizontally to reorder, or use Alt plus Left or Right Arrow." } }}>
+    }} accessibility={{ screenReaderInstructions: { draggable: delegraT("Click to sort. Drag horizontally to reorder, or use Alt plus Left or Right Arrow.") } }}>
       <span id={helpId} className="sr-only">Drag to reorder columns, or use Alt plus Left or Right Arrow. Click to sort.</span>
       <SortableContext items={[...columns]} strategy={horizontalListSortingStrategy}>
         <div role="row" data-slot="task-list-column-header" className="task-list-column-header">
@@ -168,7 +172,7 @@ export function TaskListColumnSettings({ visibleColumns, onVisibleColumnsChange,
               onSelect={event => event.preventDefault()}
               onCheckedChange={checked => onVisibleColumnsChange(order.filter(column => column === id ? checked === true : visibleColumns.includes(column)))}
             >
-              {taskListColumns.find(column => column.id === id)!.label}
+              {delegraT(taskListColumns.find(column => column.id === id)!.label)}
             </DropdownMenuCheckboxItem>
           ))}
           <DropdownMenuItem className="task-list-options-reset" onSelect={event => { event.preventDefault(); onColumnOrderChange?.(allTaskListColumns); onVisibleColumnsChange(defaultTaskListColumns); onResetDefaults?.(); }}>Reset defaults</DropdownMenuItem>

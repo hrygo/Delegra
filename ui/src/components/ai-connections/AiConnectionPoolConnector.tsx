@@ -82,7 +82,10 @@ function PoolConnector({ companyId, pluginKey, connection }: { companyId: string
     }
   }, [poolsQuery.data, connection, editing, pluginKey, canManage]);
   useEffect(() => {
-    setBreadcrumbs([{ label: "Plugins", href: "/apps" }, { label: connection ? draft.name : "Add a connection pool" }]);
+    setBreadcrumbs([
+      { label: "Plugins", translate: true, href: "/apps" },
+      { label: connection ? draft.name : "Add a connection pool", translate: !connection },
+    ]);
     return () => setBreadcrumbs([]);
   }, [connection, draft.name, setBreadcrumbs]);
   useEffect(() => {

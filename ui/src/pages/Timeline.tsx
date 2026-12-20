@@ -321,7 +321,7 @@ export function Timeline({ embedded = false }: { embedded?: boolean } = {}) {
 
   useEffect(() => {
     if (!embedded) {
-      setBreadcrumbs([{ label: scopedProjectId ? "Project Timeline" : "Timeline" }]);
+      setBreadcrumbs([{ label: scopedProjectId ? "Project Timeline" : "Timeline", translate: true }]);
     }
   }, [embedded, scopedProjectId, setBreadcrumbs]);
 

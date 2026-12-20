@@ -138,8 +138,8 @@ export function Connections() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Plugins", href: "/apps" },
-      { label: "Connections" },
+      { label: "Plugins", translate: true, href: "/apps" },
+      { label: "Connections", translate: true },
     ]);
     return () => setBreadcrumbs([]);
   }, [setBreadcrumbs]);

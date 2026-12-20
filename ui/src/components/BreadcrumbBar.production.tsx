@@ -1,6 +1,6 @@
 import { Link } from "@/lib/router";
 import { Menu } from "lucide-react";
-import { useBreadcrumbs } from "../context/BreadcrumbContext";
+import { resolveBreadcrumbLabel, useBreadcrumbs } from "../context/BreadcrumbContext";
 import { useSidebar } from "../context/SidebarContext";
 import { useCompany } from "../context/CompanyContext";
 import { Button } from "@/components/ui/button";
@@ -94,11 +94,11 @@ export function BreadcrumbBar() {
                 <span className="flex shrink-0 items-center">{breadcrumbs[0].leading}</span>
               )}
               <CrumbIdentifier identifier={breadcrumbs[0].identifier} />
-              <span className="truncate">{breadcrumbs[0].label}</span>
+              <span className="truncate">{resolveBreadcrumbLabel(breadcrumbs[0])}</span>
             </h1>
           ) : (
             <h1 className="text-sm font-semibold uppercase tracking-wider truncate">
-              {breadcrumbs[0].label}
+              {resolveBreadcrumbLabel(breadcrumbs[0])}
             </h1>
           )}
         </div>
@@ -116,6 +116,7 @@ export function BreadcrumbBar() {
           <BreadcrumbList className="flex-nowrap">
             {breadcrumbs.map((crumb, i) => {
               const isLast = i === breadcrumbs.length - 1;
+              const displayLabel = resolveBreadcrumbLabel(crumb);
               return (
                 <Fragment key={i}>
                   {i > 0 && <BreadcrumbSeparator />}
@@ -127,10 +128,10 @@ export function BreadcrumbBar() {
                             <span className="flex shrink-0 items-center">{crumb.leading}</span>
                           )}
                           <CrumbIdentifier identifier={crumb.identifier} />
-                          <span className="truncate">{crumb.label}</span>
+                          <span className="truncate">{displayLabel}</span>
                         </BreadcrumbPage>
                       ) : (
-                        <BreadcrumbPage className="truncate">{crumb.label}</BreadcrumbPage>
+                        <BreadcrumbPage className="truncate">{displayLabel}</BreadcrumbPage>
                       )
                     ) : (
                       <BreadcrumbLink asChild>
@@ -140,10 +141,10 @@ export function BreadcrumbBar() {
                               <span className="flex shrink-0 items-center">{crumb.leading}</span>
                             )}
                             <CrumbIdentifier identifier={crumb.identifier} />
-                            <span className="truncate">{crumb.label}</span>
+                            <span className="truncate">{displayLabel}</span>
                           </Link>
                         ) : (
-                          <Link to={crumb.href} onClick={crumb.onClick}>{crumb.label}</Link>
+                          <Link to={crumb.href} onClick={crumb.onClick}>{displayLabel}</Link>
                         )}
                       </BreadcrumbLink>
                     )}

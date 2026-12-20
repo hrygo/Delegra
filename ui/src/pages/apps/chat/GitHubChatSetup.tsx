@@ -201,8 +201,8 @@ export function GitHubChatSetup() {
   }, [connected, bot, selectedAgent, state, queryClient, navigate]);
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Plugins", href: "/apps" },
-      { label: "GitHub Code Review Bot" },
+      { label: "Plugins", translate: true, href: "/apps" },
+      { label: "GitHub Code Review Bot", translate: true },
     ]);
     return () => setBreadcrumbs([]);
   }, [setBreadcrumbs]);

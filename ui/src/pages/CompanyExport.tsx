@@ -734,9 +734,9 @@ export function CompanyExport() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: selectedCompany?.name ?? "Organization", href: "/dashboard" },
-      { label: "Settings", href: "/company/settings" },
-      { label: "Export" },
+      { label: selectedCompany?.name ?? "Organization", translate: !selectedCompany?.name, href: "/dashboard" },
+      { label: "Settings", translate: true, href: "/company/settings" },
+      { label: "Export", translate: true },
     ]);
   }, [selectedCompany?.name, setBreadcrumbs]);
 

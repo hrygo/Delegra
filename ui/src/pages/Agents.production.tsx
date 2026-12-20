@@ -300,7 +300,7 @@ export function Agents() {
   }, [agents, environmentsById, environmentCapabilities, instanceSettings?.defaultEnvironmentId]);
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Agents" }]);
+    setBreadcrumbs([{ label: "Agents", translate: true }]);
   }, [setBreadcrumbs]);
 
   useEffect(() => {

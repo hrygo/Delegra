@@ -965,7 +965,7 @@ function StreamlinedInbox({
   const externalObjectsEnabled = experimentalSettings?.enableExternalObjects === true;
 
   useEffect(() => {
-    setBreadcrumbs([{ label: surfaceLabel }]);
+    setBreadcrumbs([{ label: surfaceLabel, translate: true }]);
   }, [setBreadcrumbs, surfaceLabel]);
 
   useEffect(() => {

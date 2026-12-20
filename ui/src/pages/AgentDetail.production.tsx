@@ -595,8 +595,8 @@ export function AgentDetail() {
   });
 
   useEffect(() => {
-    const crumbs: { label: string; href?: string }[] = [
-      { label: "Agents", href: "/agents" },
+    const crumbs: { label: string; href?: string; translate?: boolean }[] = [
+      { label: "Agents", translate: true, href: "/agents" },
     ];
     const agentName = agent?.name ?? routeAgentRef ?? "Agent";
     if (activeView === "dashboard" && !urlRunId) {

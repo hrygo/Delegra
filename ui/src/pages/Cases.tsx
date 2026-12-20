@@ -69,7 +69,7 @@ export function Cases() {
     ...(view.groupBy !== "none" ? { groupBy: view.groupBy } : {}),
   };
 
-  useEffect(() => setBreadcrumbs([{ label: "Cases" }]), [setBreadcrumbs]);
+  useEffect(() => setBreadcrumbs([{ label: "Cases", translate: true }]), [setBreadcrumbs]);
 
   const casesQuery = useQuery({
     queryKey: [...queryKeys.cases.list(selectedCompanyId ?? ""), filters],

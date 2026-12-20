@@ -777,7 +777,7 @@ export function Inbox() {
   });
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Inbox" }]);
+    setBreadcrumbs([{ label: "Inbox", translate: true }]);
   }, [setBreadcrumbs]);
 
   useEffect(() => {

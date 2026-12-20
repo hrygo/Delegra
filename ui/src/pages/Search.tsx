@@ -158,7 +158,7 @@ export function Search() {
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Search" }]);
+    setBreadcrumbs([{ label: "Search", translate: true }]);
   }, [setBreadcrumbs]);
 
   useEffect(() => {

@@ -21,7 +21,7 @@ export function MyIssues() {
   const { setBreadcrumbs } = useBreadcrumbs();
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "My Tasks" }]);
+    setBreadcrumbs([{ label: "My Tasks", translate: true }]);
   }, [setBreadcrumbs]);
 
   const issuesQuery = useQuery({

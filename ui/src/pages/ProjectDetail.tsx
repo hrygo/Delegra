@@ -539,8 +539,8 @@ export function ProjectDetail() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Projects", href: "/projects" },
-      { label: project?.name ?? routeProjectRef ?? "Project" },
+      { label: "Projects", translate: true, href: "/projects" },
+      { label: project?.name ?? routeProjectRef ?? "Project", translate: !project?.name && !routeProjectRef },
     ]);
   }, [setBreadcrumbs, project, routeProjectRef]);
 

@@ -13,10 +13,10 @@ export function ProfileDetailRoute() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: selectedCompany?.name ?? "Company", href: "/dashboard" },
-      { label: "Apps", href: "/apps" },
-      { label: "Access profiles", href: advancedTabHref("profiles") },
-      { label: "Profile detail" },
+      { label: selectedCompany?.name ?? "Company", translate: !selectedCompany?.name, href: "/dashboard" },
+      { label: "Apps", translate: true, href: "/apps" },
+      { label: "Access profiles", translate: true, href: advancedTabHref("profiles") },
+      { label: "Profile detail", translate: true },
     ]);
     return () => setBreadcrumbs([]);
   }, [setBreadcrumbs, selectedCompany?.name]);

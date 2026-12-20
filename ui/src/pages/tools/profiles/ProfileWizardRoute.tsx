@@ -28,10 +28,10 @@ export function ProfileWizardRoute({ mode }: { mode: "new" | "edit" }) {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: selectedCompany?.name ?? "Organization", href: "/dashboard" },
-      { label: "Apps", href: "/apps" },
-      { label: "Access profiles", href: advancedTabHref("profiles") },
-      { label: mode === "edit" ? "Resume draft" : "New profile" },
+      { label: selectedCompany?.name ?? "Organization", translate: !selectedCompany?.name, href: "/dashboard" },
+      { label: "Apps", translate: true, href: "/apps" },
+      { label: "Access profiles", translate: true, href: advancedTabHref("profiles") },
+      { label: mode === "edit" ? "Resume draft" : "New profile", translate: true },
     ]);
     return () => setBreadcrumbs([]);
   }, [setBreadcrumbs, selectedCompany?.name, mode]);

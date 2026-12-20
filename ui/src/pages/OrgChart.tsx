@@ -173,7 +173,7 @@ export function OrgChart({ orgTree: providedOrgTree, agents: providedAgents, mat
   }, [agents]);
 
   useEffect(() => {
-    if (!embedded) setBreadcrumbs([{ label: "Org Chart" }]);
+    if (!embedded) setBreadcrumbs([{ label: "Org Chart", translate: true }]);
   }, [embedded, setBreadcrumbs]);
 
   const [tasksVisible, setShowTasks] = useState(simulateTasks);

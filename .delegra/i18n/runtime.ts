@@ -59,6 +59,11 @@ export function getDelegraLocale(): DelegraLocale {
   return currentLocale;
 }
 
+/** Intl locale used by display-only date and time formatters. */
+export function getDelegraIntlLocale(): "en-US" | "zh-CN" {
+  return currentLocale === "zh-CN" ? "zh-CN" : "en-US";
+}
+
 export function setDelegraLocale(
   locale: DelegraLocale,
   options: { reload?: boolean } = {},

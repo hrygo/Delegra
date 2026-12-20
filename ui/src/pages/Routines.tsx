@@ -227,7 +227,7 @@ export function Routines() {
   const folderSelection = normalizeFolderSelection(searchParams.get("folder"));
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Routines" }]);
+    setBreadcrumbs([{ label: "Routines", translate: true }]);
   }, [setBreadcrumbs]);
 
   const routinesQuery = useQuery({

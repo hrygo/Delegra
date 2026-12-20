@@ -6,6 +6,7 @@ type IssueDetailSource = "issues" | "inbox";
 type IssueDetailBreadcrumb = {
   label: string;
   href: string;
+  translate?: boolean;
 };
 
 export type IssueDetailHeaderSeed = {
@@ -48,7 +49,11 @@ const ISSUE_DETAIL_STORAGE_KEY_PREFIX = "paperclip:issue-detail-breadcrumb:";
 function isIssueDetailBreadcrumb(value: unknown): value is IssueDetailBreadcrumb {
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as Partial<IssueDetailBreadcrumb>;
-  return typeof candidate.label === "string" && typeof candidate.href === "string";
+  return (
+    typeof candidate.label === "string"
+    && typeof candidate.href === "string"
+    && (candidate.translate === undefined || typeof candidate.translate === "boolean")
+  );
 }
 
 function isIssueDetailSource(value: unknown): value is IssueDetailSource {
@@ -157,17 +162,18 @@ function inferIssueDetailSource(
 }
 
 function breadcrumbForSource(source: IssueDetailSource): IssueDetailBreadcrumb {
-  if (source === "inbox") return { label: "Inbox", href: "/inbox" };
-  return { label: "Tasks", href: "/issues" };
+  if (source === "inbox") return { label: "Inbox", href: "/inbox", translate: true };
+  return { label: "Tasks", href: "/issues", translate: true };
 }
 
 export function createIssueDetailLocationState(
   label: string,
   href: string,
   source?: IssueDetailSource,
+  options: { translate?: boolean } = {},
 ): IssueDetailLocationState {
   return {
-    issueDetailBreadcrumb: { label, href },
+    issueDetailBreadcrumb: { label, href, translate: options.translate !== false },
     issueDetailSource: source,
   };
 }
@@ -279,7 +285,15 @@ export function readIssueDetailBreadcrumb(
   state: unknown,
   search?: string,
 ): IssueDetailBreadcrumb | null {
-  return readIssueDetailLocationState(issuePathId, state, search)?.issueDetailBreadcrumb ?? null;
+  const breadcrumb = readIssueDetailLocationState(issuePathId, state, search)?.issueDetailBreadcrumb;
+  if (!breadcrumb) return null;
+  if (breadcrumb.translate !== undefined) return breadcrumb;
+  // Sessions stored before the explicit marker only ever sent these static
+  // source labels; every other label is treated as data and left verbatim.
+  return {
+    ...breadcrumb,
+    translate: breadcrumb.label === "Inbox" || breadcrumb.label === "Tasks" || breadcrumb.label === "Recent Runs",
+  };
 }
 
 export function shouldArmIssueDetailInboxQuickArchive(state: unknown): boolean {

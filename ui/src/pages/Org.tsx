@@ -90,7 +90,7 @@ export function Org() {
   const { setBreadcrumbs } = useBreadcrumbs();
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Org Chart" }]);
+    setBreadcrumbs([{ label: "Org Chart", translate: true }]);
   }, [setBreadcrumbs]);
 
   const orgQuery = useQuery({

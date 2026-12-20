@@ -313,19 +313,19 @@ export function SkillStudio() {
     setBreadcrumbs(
       isCreateMode
         ? [
-            { label: "Skills", href: "/skills" },
-            { label: "Studio", href: "/skills/studio" },
-            { label: "New skill" },
+            { label: "Skills", translate: true, href: "/skills" },
+            { label: "Studio", translate: true, href: "/skills/studio" },
+            { label: "New skill", translate: true },
           ]
         : skill
         ? [
-            { label: "Skills", href: "/skills" },
-            { label: "Studio", href: "/skills/studio" },
+            { label: "Skills", translate: true, href: "/skills" },
+            { label: "Studio", translate: true, href: "/skills/studio" },
             { label: skill.name },
           ]
         : [
-            { label: "Skills", href: "/skills" },
-            { label: "Studio" },
+            { label: "Skills", translate: true, href: "/skills" },
+            { label: "Studio", translate: true },
           ],
     );
   }, [isCreateMode, setBreadcrumbs, skill]);

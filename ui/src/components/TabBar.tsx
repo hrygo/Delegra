@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ToggleGroup } from "radix-ui";
 import { TabsList, TabsTrigger } from "./ui/tabs";
 import { cn } from "@/lib/utils";
+import { delegraT } from "@/i18n/delegra";
 
 export type TabSize = "compact" | "standard";
 export interface TabBarItem<T extends string = string> {
@@ -16,10 +17,14 @@ interface TabBarProps {
   className?: string;
 }
 
+function localizeTabLabel(label: ReactNode): ReactNode {
+  return typeof label === "string" ? delegraT(label) : label;
+}
+
 /** Canonical content tabs. Compose inside Tabs with matching TabsContent panels. */
 export function TabBar({ items, size = "standard", label, className }: TabBarProps) {
-  return <TabsList variant="line" data-canonical-tabs={size} aria-label={label} className={cn("canonical-tab-list", className)}>
-    {items.map(item => <TabsTrigger key={item.value} value={item.value} disabled={item.disabled} className="canonical-tab">{item.label}</TabsTrigger>)}
+  return <TabsList variant="line" data-canonical-tabs={size} aria-label={label ? delegraT(label) : undefined} className={cn("canonical-tab-list", className)}>
+    {items.map(item => <TabsTrigger key={item.value} value={item.value} disabled={item.disabled} className="canonical-tab">{localizeTabLabel(item.label)}</TabsTrigger>)}
   </TabsList>;
 }
 
@@ -32,7 +37,7 @@ export function TabFilters<T extends string>({ items, value, onValueChange, size
   label: string;
   className?: string;
 }) {
-  return <ToggleGroup.Root type="single" value={value} onValueChange={next => { if (next) onValueChange(next as T); }} data-canonical-tabs={size} aria-label={label} className={cn("canonical-tab-list", className)}>
-    {items.map(item => <ToggleGroup.Item key={item.value} value={item.value} disabled={item.disabled} className="canonical-tab">{item.label}</ToggleGroup.Item>)}
+  return <ToggleGroup.Root type="single" value={value} onValueChange={next => { if (next) onValueChange(next as T); }} data-canonical-tabs={size} aria-label={delegraT(label)} className={cn("canonical-tab-list", className)}>
+    {items.map(item => <ToggleGroup.Item key={item.value} value={item.value} disabled={item.disabled} className="canonical-tab">{localizeTabLabel(item.label)}</ToggleGroup.Item>)}
   </ToggleGroup.Root>;
 }

@@ -29,9 +29,9 @@ function AgentPluginDetail() {
   const { setBreadcrumbs } = useBreadcrumbs();
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Agents", href: "/agents" },
+      { label: "Agents", translate: true, href: "/agents" },
       { label: agent?.name ?? agentId, href: `/agents/${encodeURIComponent(agentId)}/overview` },
-      { label: slot?.displayName ?? "Plugin view" },
+      { label: slot?.displayName ?? "Plugin view", translate: !slot?.displayName },
     ]);
   }, [setBreadcrumbs, agent?.name, agentId, slot?.displayName]);
   if (error) return <p role="alert">Agent unavailable</p>;

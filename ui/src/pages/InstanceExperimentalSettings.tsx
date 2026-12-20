@@ -129,8 +129,8 @@ export function InstanceExperimentalSettings() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Settings", href: "/company/settings" },
-      { label: "Experimental" },
+      { label: "Settings", translate: true, href: "/company/settings" },
+      { label: "Experimental", translate: true },
     ]);
   }, [setBreadcrumbs]);
 

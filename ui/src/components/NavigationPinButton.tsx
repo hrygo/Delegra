@@ -1,5 +1,6 @@
 import { Pin, PinOff } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { delegraT } from "@/i18n/delegra";
 import type { usePinnedNavigation } from "@/hooks/usePinnedNavigation";
 
 export type PinControls = Pick<ReturnType<typeof usePinnedNavigation>, "keys" | "canPin" | "toggle">;
@@ -14,13 +15,18 @@ interface NavigationPinButtonProps {
 export function NavigationPinButton({ pinKey, label, pins, className }: NavigationPinButtonProps) {
   const pinned = pins.keys.has(pinKey);
   const Icon = pinned ? PinOff : Pin;
-  const action = `${pinned ? "Unpin" : "Pin"} ${label}`;
+  const action = pinned
+    ? delegraT("Unpin {{label}}", { values: { label } })
+    : delegraT("Pin {{label}}", { values: { label } });
+  const actionTitle = pinned
+    ? delegraT("Unpin {{label}} from sidebar", { values: { label } })
+    : delegraT("Pin {{label}} to sidebar", { values: { label } });
 
   return (
     <button
       type="button"
       aria-label={action}
-      title={`${action} ${pinned ? "from" : "to"} sidebar`}
+      title={actionTitle}
       aria-pressed={pinned}
       disabled={!pins.canPin}
       onClick={(event) => {

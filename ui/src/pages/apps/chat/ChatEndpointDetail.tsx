@@ -289,15 +289,16 @@ export function ChatEndpointDetail() {
   useEffect(() => {
     if (!endpoint || !activeTab) return;
     setBreadcrumbs([
-      { label: "Plugins", href: "/apps" },
+      { label: "Plugins", translate: true, href: "/apps" },
       {
         label: `${endpoint.assignedAgentName} · ${providerNames[endpoint.provider]}`,
         href: `/apps/chat/${endpoint.id}/settings`,
       },
-      ...(reviewId ? [{ label: "Reviews", href: `/apps/chat/${endpoint.id}/reviews` }, { label: "Review" }] : [{
+      ...(reviewId ? [{ label: "Reviews", translate: true, href: `/apps/chat/${endpoint.id}/reviews` }, { label: "Review", translate: true }] : [{
         label:
           tabItems.find((item) => item.value === activeTab)?.label ??
           "Settings",
+        translate: true,
       }]),
     ]);
     return () => setBreadcrumbs([]);

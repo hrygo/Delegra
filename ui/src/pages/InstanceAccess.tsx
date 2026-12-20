@@ -22,9 +22,9 @@ export function InstanceAccess() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Settings", href: "/company/settings" },
-      { label: "Instance settings", href: "/company/settings/instance/general" },
-      { label: "Access" },
+      { label: "Settings", translate: true, href: "/company/settings" },
+      { label: "Instance settings", translate: true, href: "/company/settings/instance/general" },
+      { label: "Access", translate: true },
     ]);
   }, [setBreadcrumbs]);
 

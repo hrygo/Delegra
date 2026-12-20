@@ -1,7 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode, type MouseEventHandler } from "react";
+import { delegraT } from "@/i18n/delegra";
 
 export interface Breadcrumb {
   label: string;
+  /**
+   * Set to `true` only when `label` is static display copy that may be
+   * translated through the Delegra UI catalog. Labels built from organization,
+   * user, task, project, or plugin data must leave this unset so they stay
+   * verbatim.
+   */
+  translate?: boolean;
   href?: string;
   /** Optional handler for preserving local work before navigating. */
   onClick?: MouseEventHandler<HTMLAnchorElement>;
@@ -57,6 +65,7 @@ function breadcrumbsEqual(left: Breadcrumb[], right: Breadcrumb[]) {
   for (let index = 0; index < left.length; index += 1) {
     if (
       left[index]?.label !== right[index]?.label
+      || left[index]?.translate !== right[index]?.translate
       || left[index]?.onClick !== right[index]?.onClick
       || left[index]?.href !== right[index]?.href
       || left[index]?.identifier !== right[index]?.identifier
@@ -70,14 +79,20 @@ function breadcrumbsEqual(left: Breadcrumb[], right: Breadcrumb[]) {
   return true;
 }
 
+export function resolveBreadcrumbLabel(breadcrumb: Breadcrumb): string {
+  if (breadcrumb.identifier || breadcrumb.translate !== true) return breadcrumb.label;
+  return delegraT(breadcrumb.label);
+}
+
 export function buildDocumentTitle(breadcrumbs: Breadcrumb[], companyName?: string | null) {
   const pageParts = breadcrumbs.length === 0
     ? []
     : [...breadcrumbs].reverse().map((breadcrumb) => {
       const identifier = breadcrumb.identifier?.trim();
+      const label = resolveBreadcrumbLabel(breadcrumb);
       return identifier && identifier !== breadcrumb.label.trim()
-        ? `${identifier} — ${breadcrumb.label}`
-        : breadcrumb.label;
+        ? `${identifier} — ${label}`
+        : label;
     });
   const companyPart = companyName?.trim() ? [companyName.trim()] : [];
   const parts = [...pageParts, ...companyPart, "Paperclip"];

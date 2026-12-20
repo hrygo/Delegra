@@ -81,7 +81,7 @@ export function Projects() {
   const [sortDir, setSortDir] = useState<ProjectSortDir>("asc");
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Projects" }]);
+    setBreadcrumbs([{ label: "Projects", translate: true }]);
   }, [setBreadcrumbs]);
 
   const projectsQuery = useQuery({
