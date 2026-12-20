@@ -5,8 +5,8 @@
     "deploy": "deploy"
   },
   "currentDeployment": {
-    "tag": "deploy/v2026.1214.0-r1",
-    "commit": "c1a87ef9cc29346caa1281ffe6e033e961b34c4b",
+    "tag": "deploy/v2026.1214.0-r2",
+    "commit": "5f127a18e4fab640e34ad17a1f18eb009f48ec28",
     "base": "v2026.1214.0",
     "patches": [
       "managed-codex-project-auth",
@@ -79,7 +79,8 @@
       "remote-http-header-fixture-timing",
       "coordinator-task-view-navigation-race",
       "mobile-card-scroll-live-announcement-isolation",
-      "headless-sdk-cli-e2e-timeout-headroom"
+      "headless-sdk-cli-e2e-timeout-headroom",
+      "delegra-ui-zh-cn-localization"
     ]
   },
   "base": {
