@@ -33,6 +33,9 @@ describe("Delegra display localization", () => {
 
   it("returns the English source for the English locale and unknown messages", () => {
     expect(translateDelegraMessage("Create task", "en", catalog)).toBe("Create task");
+    expect(
+      translateDelegraMessage("Assigned to {{name}}", "en", catalog, { values: { name: "Codex" } }),
+    ).toBe("Assigned to Codex");
     expect(translateDelegraMessage("Missing message", "zh-CN", catalog)).toBe("Missing message");
   });
 

@@ -96,7 +96,7 @@ export function translateDelegraMessage(
   translationCatalog: DelegraTranslationCatalog = catalog,
   options: DelegraTranslateOptions = {},
 ): string {
-  if (locale === "en") return source;
+  if (locale === "en") return interpolate(source, options.values);
   const contextual = options.context
     ? translationCatalog.contexts?.[options.context]?.[source]
     : undefined;
