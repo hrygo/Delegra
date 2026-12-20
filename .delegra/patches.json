@@ -1287,6 +1287,20 @@
       "verifiedAt": "2026-12-19",
       "retireWhen": "The accepted stable base raises the headless SDK CLI E2E test timeouts or removes enough per-test CLI spawn overhead that 90 seconds stays reliable on hosted runners.",
       "notes": "The v2026.1214.0 headless-e2e-sdk-cli test spawns the pc CLI through tsx for every step. It passed in about 50 seconds locally and 76 seconds on the earlier CI runner, then timed out at the 90 second per-test limit twice on slower hosted runners. Both test timeouts now allow 180 seconds; the assertions are unchanged."
+    },
+    {
+      "id": "delegra-ui-zh-cn-localization",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "2c931128c38f79402b00954afda5e20d641474f7",
+        "1f70f2134c85874bc31f6ad2ed726a25df9f69f7"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2027-01-12",
+      "verifiedAt": "2026-12-20",
+      "retireWhen": "An accepted upstream stable release provides a first-class localization surface and an official zh-CN locale pack that can replace the fork-owned display transform, or Delegra retires its Chinese UI requirement.",
+      "notes": "Adds the fork-owned source-text zh-CN catalog, build-time display transform, local locale preference, auth/account-menu language switch, and validation tooling under .delegra/i18n. Production builds default to zh-CN; development and NODE_ENV=test builds stay English unless DELEGRA_DEFAULT_LOCALE overrides them. Locale strings are display-only and UI data objects/API payloads are not transformed. Verified the catalog gate, 39 focused Vitest tests, UI typecheck, production and NODE_ENV=test build html lang values, token gates, and the auth-page zh-CN/en switch in a real browser. A full CI run exposed that e2e UI builds also use production mode, so the build resolver now keeps NODE_ENV=test builds English. pnpm verify --base origin/deploy returned exit 2 because ui/vite.config.ts is a global CI input; the rerun full CI check remains."
     }
   ],
   "previousStableBases": [
