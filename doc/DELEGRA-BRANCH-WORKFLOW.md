@@ -326,6 +326,20 @@ Record the active release in `currentDeployment` in `.delegra/patches.json`.
 The policy check verifies that the tag still points to the recorded commit,
 that the commit is contained in `deploy`, and that every listed patch exists.
 
+### Release installation packages
+
+Build and acceptance-test installation packages only for `darwin-arm64`,
+`linux-arm64`, and `linux-x64`. Do not build, publish, or acceptance-test a
+`darwin-x64` installation package, and do not include a `darwin-x64` archive in
+`SHA256SUMS`, the GitHub Release, or the verification report.
+
+The upstream Runner release manifest still contains the four daemon targets
+required by the upstream assembly contract. That internal manifest does not
+authorize a `darwin-x64` installer distribution. Keep the published matrix at
+the three platforms above unless this rule is updated. Keep the installer
+README, release notes, `SHA256SUMS`, and verification report aligned with this
+matrix.
+
 ## 7. Branch protection and repository settings
 
 Keep `master` as the GitHub default branch until the operator approves the CI
