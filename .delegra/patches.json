@@ -5,8 +5,8 @@
     "deploy": "deploy"
   },
   "currentDeployment": {
-    "tag": "deploy/v2026.1214.0-r2",
-    "commit": "5f127a18e4fab640e34ad17a1f18eb009f48ec28",
+    "tag": "deploy/v2026.1214.0-r3",
+    "commit": "63a45b3fe6a46ab9c813de109e5314e9e2cd436f",
     "base": "v2026.1214.0",
     "patches": [
       "managed-codex-project-auth",
