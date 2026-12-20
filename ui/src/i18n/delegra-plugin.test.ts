@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   delegraI18nPlugin,
   findDelegraTranslationEdits,
+  resolveDelegraDefaultLocale,
   transformDelegraSource,
 } from "../../../.delegra/i18n/vite-plugin.mjs";
 
@@ -116,5 +117,17 @@ describe("Delegra build-time display localization", () => {
     expect(plugin.transformIndexHtml("<html><body></body></html>")).toBe(
       '<html lang="zh-CN"><body></body></html>',
     );
+  });
+
+  it("keeps production builds Chinese while honoring test and explicit English builds", () => {
+    expect(resolveDelegraDefaultLocale("production", {})).toBe("zh-CN");
+    expect(resolveDelegraDefaultLocale("production", { NODE_ENV: "test" })).toBe("en");
+    expect(
+      resolveDelegraDefaultLocale("production", {
+        NODE_ENV: "test",
+        DELEGRA_DEFAULT_LOCALE: "zh-CN",
+      }),
+    ).toBe("zh-CN");
+    expect(resolveDelegraDefaultLocale("development", {})).toBe("en");
   });
 });

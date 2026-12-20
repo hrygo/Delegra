@@ -7,17 +7,12 @@ import { createApiProxy } from "./src/lib/vite-api-proxy";
 import { serviceWorkerBuildIdPlugin } from "./src/lib/vite-sw-build-id";
 import { readBrowserBuildCommit } from "./src/lib/vite-build-commit";
 import { preloadIssueDetail } from "./src/lib/vite-issue-detail-preload";
-import { delegraI18nPlugin } from "../.delegra/i18n/vite-plugin.mjs";
+import {
+  delegraI18nPlugin,
+  resolveDelegraDefaultLocale,
+} from "../.delegra/i18n/vite-plugin.mjs";
 
 const apiProxy = createApiProxy();
-
-function resolveDelegraDefaultLocale(mode: string) {
-  const configuredLocale = process.env.DELEGRA_DEFAULT_LOCALE;
-  if (configuredLocale && configuredLocale !== "en" && configuredLocale !== "zh-CN") {
-    throw new Error("DELEGRA_DEFAULT_LOCALE must be either en or zh-CN");
-  }
-  return configuredLocale ?? (mode === "production" ? "zh-CN" : "en");
-}
 
 export default defineConfig(({ mode }) => ({
   define: {

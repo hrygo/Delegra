@@ -27,3 +27,7 @@ export function scanDelegraUiSources(rootDirectory: string): {
   messages: Map<string, { source: string; kind: "text" | "attribute"; file: string; count: number }>;
   manualSources: Set<string>;
 };
+export function resolveDelegraDefaultLocale(
+  mode: string,
+  env?: Record<string, string | undefined>,
+): "en" | "zh-CN";

@@ -361,6 +361,18 @@ export function scanDelegraManualMessageSources(rootDirectory) {
   return scanDelegraUiSources(rootDirectory).manualSources;
 }
 
+export function resolveDelegraDefaultLocale(mode, env = process.env) {
+  const configuredLocale = env.DELEGRA_DEFAULT_LOCALE;
+  if (configuredLocale) {
+    if (configuredLocale !== "en" && configuredLocale !== "zh-CN") {
+      throw new Error("DELEGRA_DEFAULT_LOCALE must be either en or zh-CN");
+    }
+    return configuredLocale;
+  }
+  if (env.NODE_ENV === "test" || mode !== "production") return "en";
+  return "zh-CN";
+}
+
 export function delegraI18nPlugin(options = {}) {
   const defaultLocale = options.defaultLocale === "zh-CN" ? "zh-CN" : "en";
   return {

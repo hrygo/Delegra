@@ -13,8 +13,9 @@ that can change on every upstream release without touching those files.
   never reads or writes application data, prompts, or API payloads.
 - `vite-plugin.mjs` wraps standalone JSX text and a small set of display-only
   attributes with `delegraT(...)`. Unknown keys return the original English.
-- Production builds default to `zh-CN`; development and test runs default to
-  `en`. Set `DELEGRA_DEFAULT_LOCALE=en` or `zh-CN` to override the build default.
+- Production builds default to `zh-CN`; development runs and builds with
+  `NODE_ENV=test` default to `en`. Set `DELEGRA_DEFAULT_LOCALE=en` or `zh-CN` to
+  override the build default.
 - A signed-in user can switch languages from the account menu. The preference
   is stored locally under `delegra.locale`, and the page reloads so formatting
   and layout are rebuilt under the new `<html lang>`.
