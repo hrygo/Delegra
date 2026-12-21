@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { isValidElement, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { TabBar, type TabSize } from "./TabBar";
 import { useSidebar } from "../context/SidebarContext";
+import { delegraT } from "@/i18n/delegra";
 
 export interface PageTabItem {
   value: string;
@@ -14,23 +15,64 @@ interface PageTabBarProps {
   onValueChange?: (value: string) => void;
   align?: "center" | "start";
   size?: TabSize;
+  ariaLabel?: string;
 }
 
-export function PageTabBar({ items, value, onValueChange, align = "center", size = "standard" }: PageTabBarProps) {
+function collectReadableText(node: ReactNode, out: string[]) {
+  if (node == null || typeof node === "boolean") return;
+  if (typeof node === "string" || typeof node === "number") {
+    const trimmed = String(node).trim();
+    if (trimmed) out.push(trimmed);
+    return;
+  }
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      collectReadableText(child, out);
+    }
+    return;
+  }
+  if (isValidElement(node)) {
+    const props = node.props as { "aria-hidden"?: boolean | "true" | "false"; children?: ReactNode };
+    if (props["aria-hidden"] === true || props["aria-hidden"] === "true") {
+      return;
+    }
+    collectReadableText(props.children, out);
+  }
+}
+
+export function extractTabOptionText(label: ReactNode, fallback: string): string {
+  const parts: string[] = [];
+  collectReadableText(label, parts);
+  const text = parts.join(" ").replace(/\s+/g, " ").trim();
+  return text || fallback;
+}
+
+function localizeTabLabel(label: ReactNode): ReactNode {
+  return typeof label === "string" ? delegraT(label) : label;
+}
+
+export function PageTabBar({
+  items,
+  value,
+  onValueChange,
+  align = "center",
+  size = "standard",
+  ariaLabel = "Page section",
+}: PageTabBarProps) {
   const { isMobile } = useSidebar();
 
   if (isMobile && value !== undefined && onValueChange) {
     return (
-      <div className="relative inline-flex">
+      <div className="relative inline-flex w-fit max-w-full self-start">
         <select
           value={value}
           onChange={(e) => onValueChange(e.target.value)}
-          className="h-9 appearance-none rounded-md border border-border bg-background pl-3 pr-9 py-1 text-base focus:outline-none focus:ring-1 focus:ring-ring"
-          aria-label="Page section"
+          className="h-9 w-full max-w-full appearance-none rounded-md border border-border bg-background bg-none pl-3 pr-9 py-1 text-base focus:outline-none focus:ring-1 focus:ring-ring"
+          aria-label={delegraT(ariaLabel)}
         >
           {items.map((item) => (
             <option key={item.value} value={item.value}>
-              {typeof item.label === "string" ? item.label : item.value}
+              {extractTabOptionText(localizeTabLabel(item.label), item.value)}
             </option>
           ))}
         </select>
@@ -40,6 +82,11 @@ export function PageTabBar({ items, value, onValueChange, align = "center", size
   }
 
   return (
-    <TabBar items={items} size={size} className={align === "start" ? "justify-start" : undefined} />
+    <TabBar
+      items={items.map((item) => ({ ...item, label: localizeTabLabel(item.label) }))}
+      size={size}
+      label={delegraT(ariaLabel)}
+      className={align === "start" ? "justify-start" : undefined}
+    />
   );
 }

@@ -207,7 +207,7 @@ export function OrgChart() {
   }, [agents]);
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Org Chart" }]);
+    setBreadcrumbs([{ label: "Org Chart", translate: true }]);
   }, [setBreadcrumbs]);
 
   // Layout computation

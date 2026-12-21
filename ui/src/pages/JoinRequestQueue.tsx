@@ -21,9 +21,9 @@ export function JoinRequestQueue() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: selectedCompany?.name ?? "Organization", href: "/dashboard" },
-      { label: "Inbox", href: "/inbox" },
-      { label: "Join Requests" },
+      { label: selectedCompany?.name ?? "Organization", translate: !selectedCompany?.name, href: "/dashboard" },
+      { label: "Inbox", translate: true, href: "/inbox" },
+      { label: "Join Requests", translate: true },
     ]);
   }, [selectedCompany?.name, setBreadcrumbs]);
 

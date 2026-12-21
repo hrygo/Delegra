@@ -69,8 +69,8 @@ export function ApprovalDetail() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Approvals", href: "/approvals" },
-      { label: approval?.id?.slice(0, 8) ?? approvalId ?? "Approval" },
+      { label: "Approvals", translate: true, href: "/approvals" },
+      { label: approval?.id?.slice(0, 8) ?? approvalId ?? "Approval", translate: !approval?.id && !approvalId },
     ]);
   }, [setBreadcrumbs, approval, approvalId]);
 

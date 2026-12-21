@@ -7,6 +7,10 @@ import { createApiProxy } from "./src/lib/vite-api-proxy";
 import { serviceWorkerBuildIdPlugin } from "./src/lib/vite-sw-build-id";
 import { readBrowserBuildCommit } from "./src/lib/vite-build-commit";
 import { preloadIssueDetail } from "./src/lib/vite-issue-detail-preload";
+import {
+  delegraI18nPlugin,
+  resolveDelegraDefaultLocale,
+} from "../.delegra/i18n/vite-plugin.mjs";
 
 const apiProxy = createApiProxy();
 
@@ -15,8 +19,15 @@ export default defineConfig(({ mode }) => ({
     __PAPERCLIP_BUILD_COMMIT__: JSON.stringify(
       readBrowserBuildCommit(__dirname),
     ),
+    __DELEGRA_DEFAULT_LOCALE__: JSON.stringify(resolveDelegraDefaultLocale(mode)),
   },
-  plugins: [react(), tailwindcss(), serviceWorkerBuildIdPlugin(), preloadIssueDetail()],
+  plugins: [
+    delegraI18nPlugin({ defaultLocale: resolveDelegraDefaultLocale(mode) }),
+    react(),
+    tailwindcss(),
+    serviceWorkerBuildIdPlugin(),
+    preloadIssueDetail(),
+  ],
   build: {
     minify: "esbuild",
     rolldownOptions: {

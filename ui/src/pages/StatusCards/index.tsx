@@ -35,7 +35,7 @@ export function StatusCards() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Status" }]);
+    setBreadcrumbs([{ label: "Status", translate: true }]);
   }, [setBreadcrumbs]);
 
   const activeQuery = useQuery({

@@ -1,8 +1,9 @@
+import { PERSONAL_ARCHIVE_QUERY_KEY } from "@/lib/inboxArchiveCache";
 import { QueryErrorState } from "./QueryView";
 import { ISSUE_SORT_FIELDS, sortIssues, type IssueSort, type IssueSortField } from "../lib/issue-sort";
 import { useIssueRowDetails } from "../hooks/useIssueRowDetails";
 import { useWarmTaskDetailCode } from "@/hooks/useWarmTaskDetailCode";
-import { topRenderedNavEntryRefs, usePreloadTaskChats } from "../hooks/usePreloadTaskChats";
+import { topRenderedNavEntryTargets, usePreloadTaskChats } from "../hooks/usePreloadTaskChats";
 import { IssueRowDetailsNotice } from "./IssueRowDetailsNotice";
 import { useShowAgentCreatedTasks } from "../hooks/useShowAgentCreatedTasks";
 import { useIssueHierarchyContext } from "../hooks/useIssueHierarchyContext";
@@ -23,6 +24,7 @@ import { authApi } from "../api/auth";
 import { instanceSettingsApi } from "../api/instanceSettings";
 import { queryKeys } from "../lib/queryKeys";
 import { useIssueExternalObjectSummaries } from "../hooks/useIssueExternalObjects";
+import { useIssueUpdatedFilterNow } from "../hooks/useIssueUpdatedFilterNow";
 import {
   shouldBlurPageSearchOnEnter,
   shouldBlurPageSearchOnEscape,
@@ -48,7 +50,10 @@ import {
   resolveIssueFilterWorkspaceId,
   shouldIncludeIssueFilterWorkspaceOption,
   issueStatusOrder,
+  issueUpdatedServerBefore,
+  issueUpdatedTime,
   type IssueFilterState,
+  type IssueUpdatedFilter,
 } from "../lib/issue-filters";
 import {
   DEFAULT_INBOX_ISSUE_COLUMNS,
@@ -68,12 +73,14 @@ import {
   issueActivityTimestamp,
   issueTrailingColumns,
 } from "./IssueColumns";
+import { delegraT } from "@/i18n/delegra";
 import { StatusIcon } from "./StatusIcon";
 import { EmptyState } from "./EmptyState";
+import { TaskListPagination } from "./TaskListPagination";
 import { Identity } from "./Identity";
 import { IssueGroupHeader } from "./IssueGroupHeader";
 import { IssueFiltersPopover } from "./IssueFiltersPopover";
-import { IssueRow, type IssueRowPresentation } from "./IssueRow";
+import { IssueRow, type IssueRowPresentation, type IssueRowArchiveAction } from "./IssueRow";
 import { CollectionToolbar, type CollectionToolbarProps } from "./CollectionToolbar";
 import { IssuesList as LegacyIssuesList } from "./LegacyIssuesList";
 import { useStreamlinedUiEnabled } from "../hooks/useStreamlinedUiEnabled";
@@ -144,14 +151,14 @@ function findIssuesScrollContainer(element: HTMLElement | null): HTMLElement | n
 }
 const boardIssueStatuses = [...ISSUE_STATUSES, "monitoring"] as const;
 const issueStatusLabels: Record<IssueDisplayStatus, string> = {
-  backlog: "Backlog",
-  todo: "Todo",
-  in_progress: "In progress",
-  monitoring: "Monitoring",
-  in_review: "In review",
-  done: "Done",
-  blocked: "Blocked",
-  cancelled: "Cancelled",
+  backlog: delegraT("Backlog"),
+  todo: delegraT("Todo"),
+  in_progress: delegraT("In progress"),
+  monitoring: delegraT("Monitoring"),
+  in_review: delegraT("In review"),
+  done: delegraT("Done"),
+  blocked: delegraT("Blocked"),
+  cancelled: delegraT("Cancelled"),
 };
 const progressSegmentClasses: Record<IssueDisplayStatus, string> = {
   backlog: "bg-muted-foreground/40",
@@ -315,7 +322,7 @@ export function issueAgeBucket(date: Date | string, now: number = Date.now()): 0
 }
 
 export function issueAgeSeparatorLabel(bucket: 1 | 2): string {
-  return bucket === 1 ? "Older than a day" : "Older than a week";
+  return delegraT(bucket === 1 ? "Older than a day" : "Older than a week");
 }
 
 export function issueAgeBucketsCrossed(
@@ -454,6 +461,7 @@ type IssueListRequestFilters = NonNullable<Parameters<typeof issuesApi.list>[1]>
 
 interface IssuesListProps {
   issues: Issue[];
+  getArchiveAction?: (issue: Issue) => IssueRowArchiveAction | undefined;
   /** Preload the chat of the top visible rows. Only the top-level tasks page sets this. */
   preloadTaskChats?: boolean;
   isLoading?: boolean;
@@ -479,9 +487,15 @@ interface IssuesListProps {
   /** URL sorting overrides the saved collection preference when supplied. */
   sort?: IssueSort;
   onSortChange?: (sort: IssueSort) => void;
+  /** Reports the server `updatedBefore` bound for the Updated filter's custom range end. */
+  onUpdatedBeforeChange?: (updatedBefore: string | undefined) => void;
+  /** URL Updated filter; when supplied it overrides the saved collection preference. */
+  updatedFilter?: IssueUpdatedFilter;
+  onUpdatedFilterChange?: (filter: IssueUpdatedFilter) => void;
   initialSearch?: string;
   searchFilters?: Omit<IssueListRequestFilters, "q" | "projectId" | "limit" | "includeRoutineExecutions" | "sortField" | "sortDir">;
   searchWithinLoadedIssues?: boolean;
+  pagedIssuesProvided?: boolean;
   baseCreateIssueDefaults?: Record<string, unknown>;
   createIssueLabel?: string;
   defaultSortField?: IssueSortField;
@@ -499,6 +513,8 @@ interface IssuesListProps {
   mutedIssueIds?: Set<string>;
   issueBadgeById?: Map<string, string>;
   onLoadMoreIssues?: () => void;
+  loadMoreIssuesError?: unknown;
+  onRetryLoadMoreIssues?: () => void;
   onSearchChange?: (search: string) => void;
   /** Opt in per surface while the canonical task row rolls out across collections. */
   rowPresentation?: IssueRowPresentation;
@@ -627,28 +643,26 @@ function SubIssueProgressSummaryStrip({
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
             <span className="font-medium text-foreground">
-              {summary.doneCount}/{summary.totalCount} done
+              {delegraT("{{done}}/{{total}} done", { values: { done: summary.doneCount, total: summary.totalCount } })}
             </span>
             <span className="text-muted-foreground">
-              {summary.inProgressCount} in progress
+              {delegraT("{{count}} in progress", { values: { count: summary.inProgressCount } })}
             </span>
             <span className="text-muted-foreground">
-              {summary.blockedCount} blocked
+              {delegraT("{{count}} blocked", { values: { count: summary.blockedCount } })}
             </span>
             {showCostSummary && (
               <>
                 <span
                   className="text-muted-foreground tabular-nums"
-                  title={`${costSummary.runCount.toLocaleString()} run${
-                    costSummary.runCount === 1 ? "" : "s"
-                  } across ${costSummary.issueCount} sub-task${
-                    costSummary.issueCount === 1 ? "" : "s"
-                  }`}
+                  title={delegraT("{{runs}} runs across {{tasks}} sub-tasks", {
+                    values: { runs: costSummary.runCount.toLocaleString(), tasks: costSummary.issueCount },
+                  })}
                 >
-                  {formatTokens(totalTokens)} tokens
+                  {delegraT("{{count}} tokens", { values: { count: formatTokens(totalTokens) } })}
                 </span>
                 <span className="text-muted-foreground tabular-nums">
-                  {formatDurationMs(costSummary.runtimeMs)} runtime
+                  {delegraT("{{duration}} runtime", { values: { duration: formatDurationMs(costSummary.runtimeMs) } })}
                 </span>
               </>
             )}
@@ -677,7 +691,7 @@ function SubIssueProgressSummaryStrip({
           {target && targetIssue ? (
             <>
               <div className="text-xs font-medium text-muted-foreground">
-                {target.kind === "next" ? "Next up" : "Waiting on blockers"}
+                {delegraT(target.kind === "next" ? "Next up" : "Waiting on blockers")}
               </div>
               <Link
                 to={createIssueDetailPath(targetPathId)}
@@ -714,6 +728,7 @@ export function IssuesList(props: IssuesListProps) {
 
 function StreamlinedIssuesList({
   issues,
+  getArchiveAction,
   preloadTaskChats = false,
   isLoading,
   error,
@@ -732,9 +747,13 @@ function StreamlinedIssuesList({
   onRoutineTasksOnlyChange,
   sort,
   onSortChange,
+  onUpdatedBeforeChange,
+  updatedFilter,
+  onUpdatedFilterChange,
   initialSearch,
   searchFilters,
   searchWithinLoadedIssues = false,
+  pagedIssuesProvided = false,
   baseCreateIssueDefaults,
   createIssueLabel,
   defaultSortField,
@@ -747,6 +766,8 @@ function StreamlinedIssuesList({
   mutedIssueIds,
   issueBadgeById,
   onLoadMoreIssues,
+  loadMoreIssuesError,
+  onRetryLoadMoreIssues,
   onSearchChange,
   rowPresentation = "legacy",
   toolbarContext,
@@ -832,7 +853,12 @@ function StreamlinedIssuesList({
     ...savedViewState,
     ...sort,
     ...(routineTasksOnly === undefined ? {} : { routineTasksOnly }),
-  }), [savedViewState, sort, routineTasksOnly]);
+    ...updatedFilter,
+  }), [savedViewState, sort, routineTasksOnly, updatedFilter]);
+  const updatedBefore = issueUpdatedServerBefore(viewState);
+  useEffect(() => {
+    onUpdatedBeforeChange?.(updatedBefore);
+  }, [onUpdatedBeforeChange, updatedBefore]);
   const showAgentCreatedTasks = useShowAgentCreatedTasks(selectedCompanyId, viewStateKey);
   useEffect(() => {
     if (!enableAgentCreatedVisibilityFilter) return;
@@ -889,6 +915,13 @@ function StreamlinedIssuesList({
 
   const updateView = useCallback((patch: Partial<IssueViewState>) => {
     if (patch.routineTasksOnly !== undefined) onRoutineTasksOnlyChange?.(patch.routineTasksOnly);
+    if (patch.updatedWithin !== undefined || patch.updatedFrom !== undefined || patch.updatedTo !== undefined) {
+      onUpdatedFilterChange?.({
+        updatedWithin: patch.updatedWithin !== undefined ? patch.updatedWithin : viewState.updatedWithin,
+        updatedFrom: patch.updatedFrom !== undefined ? patch.updatedFrom : viewState.updatedFrom,
+        updatedTo: patch.updatedTo !== undefined ? patch.updatedTo : viewState.updatedTo,
+      });
+    }
     if (patch.sortField !== undefined || patch.sortDir !== undefined) {
       onSortChange?.({
         sortField: patch.sortField ?? viewState.sortField,
@@ -911,9 +944,13 @@ function StreamlinedIssuesList({
     visibleIssueColumns,
     onRoutineTasksOnlyChange,
     onSortChange,
+    onUpdatedFilterChange,
     sort,
     viewState.sortField,
     viewState.sortDir,
+    viewState.updatedWithin,
+    viewState.updatedFrom,
+    viewState.updatedTo,
   ]);
 
   useEffect(() => {
@@ -940,6 +977,7 @@ function StreamlinedIssuesList({
     queryKey: [
       ...queryKeys.issues.search(selectedCompanyId!, normalizedIssueSearch, projectId),
       searchFilters ?? {},
+      ...(searchFilters?.inboxArchive ? [PERSONAL_ARCHIVE_QUERY_KEY] : []),
       creationRequestFilters,
       enableAgentCreatedVisibilityFilter && viewState.viewMode === "list" ? "index" : "compact",
       ISSUE_SEARCH_RESULT_LIMIT,
@@ -953,7 +991,7 @@ function StreamlinedIssuesList({
         ...searchFilters,
         ...creationRequestFilters,
       }, { signal }).then((rows) => rows as Issue[]),
-    enabled: !!selectedCompanyId && normalizedIssueSearch.length > 0 && !searchWithinLoadedIssues,
+    enabled: !!selectedCompanyId && normalizedIssueSearch.length > 0 && !searchWithinLoadedIssues && !pagedIssuesProvided,
     placeholderData: (previousData) => previousData,
   });
   const boardIssueQueries = useQueries({
@@ -978,7 +1016,7 @@ function StreamlinedIssuesList({
           limit: ISSUE_BOARD_COLUMN_RESULT_LIMIT,
           ...creationRequestFilters,
         }, { signal }).then((rows) => rows as Issue[]),
-      enabled: !!selectedCompanyId && viewState.viewMode === "board" && !searchWithinLoadedIssues,
+      enabled: !!selectedCompanyId && viewState.viewMode === "board" && !searchWithinLoadedIssues && !pagedIssuesProvided,
       placeholderData: (previousData: Issue[] | undefined) => previousData,
     })),
   });
@@ -1087,7 +1125,7 @@ function StreamlinedIssuesList({
     if (currentUserId) {
       options.set(`user:${currentUserId}`, {
         id: `user:${currentUserId}`,
-        label: currentUserId === "local-board" ? "Board" : "Me",
+        label: currentUserId === "local-board" ? delegraT("Board") : delegraT("Me"),
         kind: "user",
         searchText: currentUserId === "local-board" ? "board me human local-board" : `me board human ${currentUserId}`,
       });
@@ -1177,7 +1215,7 @@ function StreamlinedIssuesList({
   }, [issues]);
 
   const boardIssues = useMemo(() => {
-    if (viewState.viewMode !== "board" || searchWithinLoadedIssues) return null;
+    if (viewState.viewMode !== "board" || searchWithinLoadedIssues || pagedIssuesProvided) return null;
     const merged = new Map<string, Issue>();
     let isPending = false;
     for (const query of boardIssueQueries) {
@@ -1188,25 +1226,25 @@ function StreamlinedIssuesList({
     }
     if (merged.size > 0) return [...merged.values()];
     return isPending ? issues : [];
-  }, [boardIssueQueries, issues, searchWithinLoadedIssues, viewState.viewMode]);
+  }, [boardIssueQueries, issues, searchWithinLoadedIssues, pagedIssuesProvided, viewState.viewMode]);
   const boardColumnLimitReached = useMemo(
     () =>
       viewState.viewMode === "board" &&
-      !searchWithinLoadedIssues &&
+      !searchWithinLoadedIssues && !pagedIssuesProvided &&
       boardIssueQueries.some((query) => (query.data?.length ?? 0) === ISSUE_BOARD_COLUMN_RESULT_LIMIT),
-    [boardIssueQueries, searchWithinLoadedIssues, viewState.viewMode],
+    [boardIssueQueries, searchWithinLoadedIssues, pagedIssuesProvided, viewState.viewMode],
   );
 
   const sourceIssues = useMemo(() => {
-    const useRemoteSearch = normalizedIssueSearch.length > 0 && !searchWithinLoadedIssues;
+    const useRemoteSearch = normalizedIssueSearch.length > 0 && !searchWithinLoadedIssues && !pagedIssuesProvided;
     return boardIssues ?? (useRemoteSearch ? searchedIssues : issues);
-  }, [boardIssues, issues, normalizedIssueSearch, searchedIssues, searchWithinLoadedIssues]);
+  }, [boardIssues, issues, normalizedIssueSearch, searchedIssues, searchWithinLoadedIssues, pagedIssuesProvided]);
 
   const searchScopedIssues = useMemo(
-    () => normalizedIssueSearch.length > 0 && searchWithinLoadedIssues
+    () => normalizedIssueSearch.length > 0 && searchWithinLoadedIssues && !pagedIssuesProvided
       ? sourceIssues.filter((issue) => issueMatchesLocalSearch(issue, normalizedIssueSearch))
       : sourceIssues,
-    [normalizedIssueSearch, searchWithinLoadedIssues, sourceIssues],
+    [normalizedIssueSearch, searchWithinLoadedIssues, pagedIssuesProvided, sourceIssues],
   );
   const hasExternalObjectStatusFilters = viewState.externalObjectStatuses.length > 0;
   const issueIdsForExternalObjectSummaries = useMemo(
@@ -1235,6 +1273,7 @@ function StreamlinedIssuesList({
     && !externalObjectSummariesReady;
   const externalObjectFilterError = hasExternalObjectStatusFilters ? externalObjectSummariesError : null;
 
+  const updatedFilterNow = useIssueUpdatedFilterNow(searchScopedIssues, viewState.updatedWithin);
   const filtered = useMemo(() => {
     const filteredByControls = applyIssueFilters(
       searchScopedIssues,
@@ -1243,15 +1282,17 @@ function StreamlinedIssuesList({
       enableAgentCreatedVisibilityFilter,
       liveIssueIds,
       issueFilterContext,
+      updatedFilterNow,
     );
     const byId = new Map(searchScopedIssues.map(issue => [issue.id, issue]));
     return sortIssues(filteredByControls, viewState, issue => {
       const parent = issue.parentId ? byId.get(issue.parentId) : null;
       return {
-        createdBy: issue.createdByAgentId ? agentName(issue.createdByAgentId) ?? "Unknown agent" : companyUserLabelMap.get(issue.createdByUserId ?? "") ?? "Board",
-        assignee: issue.assigneeAgentId ? agentName(issue.assigneeAgentId) ?? "Unknown agent" : companyUserLabelMap.get(issue.assigneeUserId ?? "") ?? null,
+        createdBy: issue.createdByAgentId ? agentName(issue.createdByAgentId) ?? delegraT("Unknown agent") : companyUserLabelMap.get(issue.createdByUserId ?? "") ?? delegraT("Board"),
+        assignee: issue.assigneeAgentId ? agentName(issue.assigneeAgentId) ?? delegraT("Unknown agent") : companyUserLabelMap.get(issue.assigneeUserId ?? "") ?? null,
         project: projectById.get(issue.projectId ?? "")?.name,
         parentTask: parent ? `${parent.identifier} ${parent.title}` : null,
+        updated: issueUpdatedTime(issue),
       };
     });
   }, [
@@ -1261,6 +1302,7 @@ function StreamlinedIssuesList({
     enableAgentCreatedVisibilityFilter,
     liveIssueIds,
     issueFilterContext,
+    updatedFilterNow,
     agentName,
     companyUserLabelMap,
     projectById,
@@ -1377,7 +1419,7 @@ function StreamlinedIssuesList({
         })
         .map((key) => ({
           key,
-          label: key === "__no_workspace" ? "No Workspace" : (workspaceNameMap.get(key) ?? key.slice(0, 8)),
+          label: key === "__no_workspace" ? delegraT("No Workspace") : (workspaceNameMap.get(key) ?? key.slice(0, 8)),
           items: groups[key]!,
         }));
     }
@@ -1393,7 +1435,7 @@ function StreamlinedIssuesList({
         })
         .map((key) => ({
           key,
-          label: key === "__no_project" ? "No Project" : (projectById.get(key)?.name ?? key.slice(0, 8)),
+          label: key === "__no_project" ? delegraT("No Project") : (projectById.get(key)?.name ?? key.slice(0, 8)),
           items: groups[key]!,
         }));
     }
@@ -1408,7 +1450,7 @@ function StreamlinedIssuesList({
         })
         .map((key) => ({
           key,
-          label: key === "__no_parent" ? "No Parent" : (issueTitleMap.get(key) ?? key.slice(0, 8)),
+          label: key === "__no_parent" ? delegraT("No Parent") : (issueTitleMap.get(key) ?? key.slice(0, 8)),
           items: groups[key]!,
         }));
     }
@@ -1421,9 +1463,9 @@ function StreamlinedIssuesList({
       key,
       label:
         key === "__unassigned"
-          ? "Unassigned"
+          ? delegraT("Unassigned")
           : key.startsWith("__user:")
-            ? (formatAssigneeUserLabel(key.slice("__user:".length), currentUserId, companyUserLabelMap) ?? "User")
+            ? (formatAssigneeUserLabel(key.slice("__user:".length), currentUserId, companyUserLabelMap) ?? delegraT("User"))
             : (agentName(key) ?? key.slice(0, 8)),
       items: groups[key]!,
     }));
@@ -1490,11 +1532,11 @@ function StreamlinedIssuesList({
   ]);
   // The top rows the list renders, in display order (collapsed groups and
   // parents hide theirs), so the preload warms what a person can click.
-  const preloadTaskRefs = useMemo(
-    () => preloadTaskChats ? topRenderedNavEntryRefs(flatNavEntries, renderedIssueRowLimit) : [],
+  const preloadTaskTargets = useMemo(
+    () => preloadTaskChats ? topRenderedNavEntryTargets(flatNavEntries, renderedIssueRowLimit) : [],
     [flatNavEntries, preloadTaskChats, renderedIssueRowLimit],
   );
-  usePreloadTaskChats(selectedCompanyId, preloadTaskRefs, !collectionLoading && !error && preloadTaskRefs.length > 0);
+  usePreloadTaskChats(selectedCompanyId, preloadTaskTargets, !collectionLoading && !error && preloadTaskTargets.length > 0);
 
   const { enrichIssueRow, error: rowDetailsError, retry: retryRowDetails } = useIssueRowDetails(
     selectedCompanyId, rootRef,
@@ -1694,6 +1736,15 @@ function StreamlinedIssuesList({
     && !isLoading
     && (hasMoreRenderedRows || (hasMoreHierarchyRows && !hierarchy.isFetching) || (hasMoreIssues && !isLoadingMoreIssues));
 
+  const pagination = <TaskListPagination
+    hasMore={hasMoreIssues || (viewState.viewMode === "list" && (hasMoreRenderedRows || hasMoreHierarchyRows))}
+    isLoadingMore={isLoadingMoreIssues || (hierarchyEnabled && hierarchy.isFetching)} error={loadMoreIssuesError}
+    loadMore={() => {
+      if (loadMoreIssuesError) (onRetryLoadMoreIssues ?? onLoadMoreIssues)?.();
+      else if (viewState.viewMode === "board") onLoadMoreIssues?.();
+      else loadMoreIssueRows();
+    }} autoLoad={false} />;
+
   useEffect(() => {
     if (!canLoadMoreIssues) return;
     let animationFrameId: number | null = null;
@@ -1787,8 +1838,12 @@ function StreamlinedIssuesList({
     viewState.groupBy,
   ]);
 
-  const createActionLabel = createIssueLabel ? `Create ${createIssueLabel}` : "Create Task";
-  const createButtonLabel = createIssueLabel ? `New ${createIssueLabel}` : "New Task";
+  const createActionLabel = createIssueLabel
+    ? delegraT("Create {{label}}", { values: { label: createIssueLabel } })
+    : delegraT("Create Task");
+  const createButtonLabel = createIssueLabel
+    ? delegraT("New {{label}}", { values: { label: createIssueLabel } })
+    : delegraT("New Task");
   const openCreateIssueDialog = useCallback((group?: { key: string; items: Issue[] }) => {
     openNewIssue(newIssueDefaults(group));
   }, [newIssueDefaults, openNewIssue]);
@@ -1843,7 +1898,7 @@ function StreamlinedIssuesList({
       {/* Toolbar */}
       <IssuesToolbar
         className="paperclip-task-list-toolbar"
-        ariaLabel={toolbarPresentation === "collection" ? "Task controls" : undefined}
+        ariaLabel={toolbarPresentation === "collection" ? delegraT("Task controls") : undefined}
         context={toolbarContext ? (
           <div className="flex min-w-0 items-center gap-2">
             {toolbarContext}
@@ -1898,7 +1953,7 @@ function StreamlinedIssuesList({
               size="icon"
               className={cn("hidden h-8 w-8 shrink-0 sm:inline-flex", viewState.nestingEnabled && "bg-accent")}
               onClick={() => updateView({ nestingEnabled: !viewState.nestingEnabled })}
-              title={viewState.nestingEnabled ? "Disable parent-child nesting" : "Enable parent-child nesting"}
+              title={delegraT(viewState.nestingEnabled ? "Disable parent-child nesting" : "Enable parent-child nesting")}
             >
               <ListTree className="h-3.5 w-3.5" />
             </Button>
@@ -1912,7 +1967,7 @@ function StreamlinedIssuesList({
                 size="icon"
                 className={cn("h-8 w-8 shrink-0", boardCompactCards && "bg-accent")}
                 onClick={() => updateView({ boardCardDensity: boardCompactCards ? "comfortable" : "compact" })}
-                title={boardCompactCards ? "Use comfortable cards" : "Use compact cards"}
+                title={delegraT(boardCompactCards ? "Use comfortable cards" : "Use compact cards")}
               >
                 <ChevronsDownUp className="h-3.5 w-3.5" />
               </Button>
@@ -1922,7 +1977,7 @@ function StreamlinedIssuesList({
                 size="icon"
                 className={cn("h-8 w-8 shrink-0", boardCollapsedStatuses.length > 0 && "bg-accent")}
                 onClick={() => updateView({ boardColdLaneMode: boardCollapsedStatuses.length > 0 ? "expanded" : "collapsed" })}
-                title={boardCollapsedStatuses.length > 0 ? "Expand cold lanes" : "Collapse cold lanes"}
+                title={delegraT(boardCollapsedStatuses.length > 0 ? "Expand cold lanes" : "Collapse cold lanes")}
               >
                 <PanelTopClose className="h-3.5 w-3.5" />
               </Button>
@@ -2022,12 +2077,12 @@ function StreamlinedIssuesList({
                 <div className="p-2 space-y-0.5">
                   {/* PAP-411: "priority" sort option hidden behind SHOW_TASK_PRIORITY_UI (comparator stays dormant). */}
                   {([
-                    ["workflow", "Workflow"],
-                    ["status", "Status"],
-                    ["priority", "Priority"],
-                    ["title", "Title"],
-                    ["created", "Created"],
-                    ["updated", "Updated"],
+                    ["workflow", delegraT("Workflow")],
+                    ["status", delegraT("Status")],
+                    ["priority", delegraT("Priority")],
+                    ["title", delegraT("Title")],
+                    ["created", delegraT("Created")],
+                    ["updated", delegraT("Updated")],
                   ] as const)
                     .filter(([field]) => SHOW_TASK_PRIORITY_UI || field !== "priority")
                     .map(([field, label]) => (
@@ -2069,13 +2124,13 @@ function StreamlinedIssuesList({
                 <div className="p-2 space-y-0.5">
                   {/* PAP-411: "priority" group-by option hidden behind SHOW_TASK_PRIORITY_UI (group logic stays dormant). */}
                   {([
-                    ["status", "Status"],
-                    ["priority", "Priority"],
-                    ["assignee", "Responsible"],
-                    ["project", "Project"],
-                    ["workspace", "Workspace"],
-                    ["parent", "Parent Task"],
-                    ["none", "None"],
+                    ["status", delegraT("Status")],
+                    ["priority", delegraT("Priority")],
+                    ["assignee", delegraT("Responsible")],
+                    ["project", delegraT("Project")],
+                    ["workspace", delegraT("Workspace")],
+                    ["parent", delegraT("Parent Task")],
+                    ["none", delegraT("None")],
                   ] as const)
                     .filter(([value]) => SHOW_TASK_PRIORITY_UI || value !== "priority")
                     .map(([value, label]) => (
@@ -2103,18 +2158,18 @@ function StreamlinedIssuesList({
       {error ? <QueryErrorState error={error} action="load tasks" onRetry={onRetry} retrying={retrying} /> : null}
       {externalObjectFilterError && (
         <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-          <p>Unable to filter tasks by external status: {describeError(externalObjectFilterError).body}</p>
+          <p>{delegraT("Unable to filter tasks by external status:")} {describeError(externalObjectFilterError).body}</p>
           <Button variant="outline" size="sm" onClick={retryExternalObjectSummaries}>Retry external statuses</Button>
         </div>
       )}
       {!searchWithinLoadedIssues && normalizedIssueSearch.length > 0 && searchedIssues.length === ISSUE_SEARCH_RESULT_LIMIT && (
         <p className="text-xs text-muted-foreground">
-          Showing up to {ISSUE_SEARCH_RESULT_LIMIT} matches. Refine the search to narrow further.
+          {delegraT("Showing up to {{limit}} matches. Refine the search to narrow further.", { values: { limit: ISSUE_SEARCH_RESULT_LIMIT } })}
         </p>
       )}
       {boardColumnLimitReached && (
         <p className="text-xs text-muted-foreground">
-          Some board columns are showing up to {ISSUE_BOARD_COLUMN_RESULT_LIMIT} tasks. Refine filters or search to reveal the rest.
+          {delegraT("Some board columns are showing up to {{limit}} tasks. Refine filters or search to reveal the rest.", { values: { limit: ISSUE_BOARD_COLUMN_RESULT_LIMIT } })}
         </p>
       )}
       {hierarchy.error ? <div role="alert" className="flex items-center gap-2 text-sm text-destructive"><p>{describeError(hierarchy.error, { action: "load task hierarchy" }).body}</p><Button variant="outline" size="sm" onClick={hierarchy.refetch}>Retry hierarchy</Button></div> : null}
@@ -2131,6 +2186,8 @@ function StreamlinedIssuesList({
         <KanbanBoard
           issues={filtered}
           agents={agents}
+          projectById={projectById}
+          showProjects={visibleIssueColumnSet.has("project")}
           liveIssueIds={liveIssueIds}
           compactCards={boardCompactCards}
           collapsedStatuses={boardCollapsedStatuses}
@@ -2244,14 +2301,14 @@ function StreamlinedIssuesList({
                       if (!blockerIssue) return null;
                       const label = blockerIssue.identifier ?? blockerIssue.id.slice(0, 8);
                       const blockerStep = checklistMeta?.stepNumberByIssueId.get(blockerId);
-                      const blockerStepSuffix = blockerStep ? ` \u00b7 step ${blockerStep}` : "";
-                      return { blockerId, chipLabel: `blocked by ${label}${blockerStepSuffix}` };
+                      const blockerStepSuffix = blockerStep ? delegraT(" \u00b7 step {{step}}", { values: { step: blockerStep } }) : "";
+                      return { blockerId, chipLabel: `${delegraT("blocked by {{label}}", { values: { label } })}${blockerStepSuffix}` };
                     })
                     .filter((chip): chip is { blockerId: string; chipLabel: string } => chip !== null);
                   const firstVisibleBlockerChip = visibleBlockerChips[0] ?? null;
                   const additionalVisibleBlockerCount = Math.max(visibleBlockerChips.length - 1, 0);
                   const additionalVisibleBlockerLabel = additionalVisibleBlockerCount > 0
-                    ? ` ... and ${additionalVisibleBlockerCount} more`
+                    ? delegraT(" ... and {{count}} more", { values: { count: additionalVisibleBlockerCount } })
                     : "";
                   const firstVisibleBlockerDisplayLabel = firstVisibleBlockerChip
                     ? `${firstVisibleBlockerChip.chipLabel}${additionalVisibleBlockerLabel}`
@@ -2299,6 +2356,7 @@ function StreamlinedIssuesList({
                     >
                       <IssueRow
                         issue={issue}
+                        archiveAction={getArchiveAction?.(issue)}
                         presentation={rowPresentation}
                         stableLayout={enableAgentCreatedVisibilityFilter}
                         issueLinkState={issueLinkState}
@@ -2317,8 +2375,8 @@ function StreamlinedIssuesList({
                             {hasChildren && !isExpanded ? (
                               <span className="ml-1.5 text-xs text-muted-foreground">
                                 {enableAgentCreatedVisibilityFilter
-                                  ? "(sub-tasks)"
-                                  : `(${totalDescendants} sub-task${totalDescendants !== 1 ? "s" : ""})`}
+                                  ? delegraT("(sub-tasks)")
+                                  : delegraT("({{count}} sub-tasks)", { values: { count: totalDescendants } })}
                               </span>
                             ) : null}
                             {issueBadge ? (
@@ -2356,7 +2414,7 @@ function StreamlinedIssuesList({
                               type="button"
                               data-slot="icon-button"
                               className="inline-flex h-4 w-4 shrink-0 items-center justify-center"
-                              aria-label={isExpanded ? "Collapse sub-tasks" : "Expand sub-tasks"}
+                              aria-label={delegraT(isExpanded ? "Collapse sub-tasks" : "Expand sub-tasks")}
                               onClick={toggleCollapse}
                             >
                               <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", isExpanded && "rotate-90")} />
@@ -2580,7 +2638,8 @@ function StreamlinedIssuesList({
                   // dangle above an unrendered (or absent) row.
                   if (node === null) return;
                   if (separatorField && rowPresentation === "task") {
-                    const currentDateGroup = taskDateGroup(issue[separatorField], separatorNow);
+                    const separatorTimestamp = separatorField === "updatedAt" ? issueUpdatedTime(issue) : issue.createdAt;
+                    const currentDateGroup = taskDateGroup(separatorTimestamp, separatorNow);
                     const separatorLabel = taskDateGroupSeparator(previousDateGroup, currentDateGroup);
                     if (separatorLabel) {
                       nodes.push(
@@ -2592,7 +2651,8 @@ function StreamlinedIssuesList({
                     }
                     previousDateGroup = currentDateGroup;
                   } else if (separatorField) {
-                    const currentAgeBucket = issueAgeBucket(issue[separatorField], separatorNow.getTime());
+                    const separatorTimestamp = separatorField === "updatedAt" ? issueUpdatedTime(issue) : issue.createdAt;
+                    const currentAgeBucket = issueAgeBucket(separatorTimestamp, separatorNow.getTime());
                     for (const crossedBucket of previousAgeBucket === null
                       ? []
                       : issueAgeBucketsCrossed(previousAgeBucket, currentAgeBucket)) {
@@ -2621,19 +2681,19 @@ function StreamlinedIssuesList({
           </Collapsible>
           );
           })}
-          {(remainingIssueRowCount > 0 || hasMoreHierarchyRows || hasMoreIssues || isLoadingMoreIssues) && (
+          {(remainingIssueRowCount > 0 || hasMoreHierarchyRows || hasMoreIssues || isLoadingMoreIssues || Boolean(loadMoreIssuesError)) && (
             <div className="py-2" data-testid="issues-load-more-sentinel">
-              <p className="text-xs text-muted-foreground">
-                {isLoadingMoreIssues || (hierarchyEnabled && hierarchy.isFetching)
-                  ? "Loading more tasks..."
-                  : remainingIssueRowCount > 0
-                    ? `Rendering ${Math.min(renderedIssueRowLimit, visibleListRowCount)} of ${visibleListRowCount} tasks`
-                    : "Scroll to load more tasks"}
-              </p>
+              {remainingIssueRowCount > 0 && <p className="text-xs text-muted-foreground">
+                {delegraT("Rendering {{shown}} of {{total}} tasks", {
+                  values: { shown: Math.min(renderedIssueRowLimit, visibleListRowCount), total: visibleListRowCount },
+                })}
+              </p>}
+              {pagination}
             </div>
           )}
         </div>
       ))}
+      {viewState.viewMode === "board" && (hasMoreIssues || isLoadingMoreIssues || loadMoreIssuesError) ? pagination : null}
     </div>
   );
 }

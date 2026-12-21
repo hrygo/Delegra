@@ -32,8 +32,8 @@ export function InstanceGeneralSettings({ embedded = false }: { embedded?: boole
   useEffect(() => {
     if (embedded) return;
     setBreadcrumbs([
-      { label: "Settings", href: "/company/settings" },
-      { label: "General" },
+      { label: "Settings", translate: true, href: "/company/settings" },
+      { label: "General", translate: true },
     ]);
   }, [embedded, setBreadcrumbs]);
 

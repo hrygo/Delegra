@@ -289,15 +289,16 @@ export function ChatEndpointDetail() {
   useEffect(() => {
     if (!endpoint || !activeTab) return;
     setBreadcrumbs([
-      { label: "Connectors", href: "/apps" },
+      { label: "Plugins", translate: true, href: "/apps" },
       {
         label: `${endpoint.assignedAgentName} · ${providerNames[endpoint.provider]}`,
         href: `/apps/chat/${endpoint.id}/settings`,
       },
-      ...(reviewId ? [{ label: "Reviews", href: `/apps/chat/${endpoint.id}/reviews` }, { label: "Review" }] : [{
+      ...(reviewId ? [{ label: "Reviews", translate: true, href: `/apps/chat/${endpoint.id}/reviews` }, { label: "Review", translate: true }] : [{
         label:
           tabItems.find((item) => item.value === activeTab)?.label ??
           "Settings",
+        translate: true,
       }]),
     ]);
     return () => setBreadcrumbs([]);
@@ -436,6 +437,7 @@ function EndpointExecutionDefaults({ endpoint }: { endpoint: ChatEndpoint }) {
     key={endpoint.id}
     companyId={endpoint.companyId}
     value={endpoint.executionDefaults}
+    allowWorkspace={endpoint.provider !== "github"}
     onSave={async (executionDefaults) => {
       const next = await chatEndpointsApi.update(endpoint.id, { executionDefaults });
       queryClient.setQueryData(queryKeys.chatEndpoints.detail(endpoint.id), next);

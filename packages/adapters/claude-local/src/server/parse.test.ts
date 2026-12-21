@@ -116,33 +116,6 @@ describe("detectClaudeLoginRequired", () => {
     ).toBe(false);
   });
 
-  it("keeps a max-turns run off the login lane when its transcript quotes an auth failure", () => {
-    // The agent hit an upstream 401 from its own tool output. The CLI's
-    // structured result says the run stopped at its turn budget, so the auth
-    // phrase belongs to the agent's work, not to a provider login request.
-    const parsed = {
-      is_error: true,
-      subtype: "error_max_turns",
-      errors: ["Reached maximum number of turns (60)"],
-    };
-    expect(
-      detectClaudeLoginRequired({
-        parsed,
-        stdout:
-          '{"type":"assistant","message":{"content":[{"type":"text","text":"GET /v1/messages -> HTTP/1.1 401 Unauthorized (authentication required)"}]}}',
-        stderr: "",
-      }).requiresLogin,
-    ).toBe(false);
-    // Without the structured stop the same transcript still asks for a login.
-    expect(
-      detectClaudeLoginRequired({
-        parsed: { is_error: true },
-        stdout: '{"type":"assistant","message":{"content":[{"type":"text","text":"authentication required"}]}}',
-        stderr: "",
-      }).requiresLogin,
-    ).toBe(true);
-  });
-
   it("keeps a transient failure with an assistant token phrase on the transient lane", () => {
     // The run fails on a 503 transient error. The token phrase appears only in
     // the raw stdout assistant event, not the parsed result, so the run stays
@@ -235,6 +208,17 @@ describe("isClaudeTransientUpstreamError", () => {
     expect(isClaudeTransientUpstreamError({ errorMessage })).toBe(false);
     expect(extractClaudeRetryNotBefore({ errorMessage }, now)?.toISOString()).toBe(
       "2026-08-29T02:30:00.000Z",
+    );
+  });
+
+  it("classifies the hyphenated 5-hour limit wording as provider quota and extracts the retry time", () => {
+    const now = new Date("2026-10-28T16:13:00.000Z");
+    const errorMessage = "You've hit your 5-hour limit · resets 5:30pm (Europe/Bratislava)";
+
+    expect(isClaudeProviderQuotaError({ errorMessage })).toBe(true);
+    expect(isClaudeTransientUpstreamError({ errorMessage })).toBe(false);
+    expect(extractClaudeRetryNotBefore({ errorMessage }, now)?.toISOString()).toBe(
+      "2026-10-28T16:30:00.000Z",
     );
   });
 

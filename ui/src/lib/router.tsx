@@ -43,6 +43,21 @@ export function useActiveCompanyPrefix(): string | null {
 }
 
 /**
+ * BrowserRouter updates the browser URL before React commits the new location
+ * in a transition. A synchronous external-store update can therefore render
+ * the old screen while `window.location` already points at the destination.
+ * Callers that canonicalize URLs must not replace that pending destination.
+ */
+export function isRouterLocationCurrent(
+  location: Pick<RouterDom.Location, "pathname" | "search" | "hash">,
+): boolean {
+  if (typeof window === "undefined") return true;
+  return window.location.pathname === location.pathname
+    && window.location.search === location.search
+    && window.location.hash === location.hash;
+}
+
+/**
  * Returns a builder for company-prefixed Cases hrefs bound to the active company
  * (e.g. `/PAP/cases/PAP-C5`). Use for all case-to-case links so they emit
  * prefixed paths directly instead of leaning on the PAP-13002 redirect.

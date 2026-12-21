@@ -1,4 +1,4 @@
-import { inflateRawSync } from "node:zlib";
+import { crc32, inflateRawSync } from "node:zlib";
 import path from "node:path";
 import type { CompanyPortabilityFileEntry } from "./types/company-portability.js";
 
@@ -86,7 +86,13 @@ function findEndOfCentralDirectoryOffset(bytes: Uint8Array): number {
 //     to exactly the declared directory size; and
 //   • every record references a real local file header, and the record count
 //     equals both the EOCD's declared count and the local entries parsed.
-function validateCentralDirectory(bytes: Uint8Array, eocdOffset: number, localHeaderCount: number) {
+function validateCentralDirectory(
+  bytes: Uint8Array,
+  eocdOffset: number,
+  localHeaderCount: number,
+  localCrcsByOffset: ReadonlyMap<number, number> | null,
+  offsets?: Map<number, number>,
+) {
   const declaredEntryCount = readUint16(bytes, eocdOffset + 10);
   const centralDirectorySize = readUint32(bytes, eocdOffset + 12);
   const centralDirectoryStart = readUint32(bytes, eocdOffset + 16);
@@ -103,12 +109,18 @@ function validateCentralDirectory(bytes: Uint8Array, eocdOffset: number, localHe
     if (cursor + 46 > directoryEnd || readUint32(bytes, cursor) !== CENTRAL_DIRECTORY_SIGNATURE) {
       throw new Error("Invalid zip archive: malformed central directory record.");
     }
+    const centralCrc32 = readUint32(bytes, cursor + 16);
     const fileNameLength = readUint16(bytes, cursor + 28);
     const extraFieldLength = readUint16(bytes, cursor + 30);
     const commentLength = readUint16(bytes, cursor + 32);
     const localHeaderOffset = readUint32(bytes, cursor + 42);
     if (localHeaderOffset + 4 > bytes.length || readUint32(bytes, localHeaderOffset) !== LOCAL_FILE_SIGNATURE) {
       throw new Error("Invalid zip archive: central directory references a missing local entry.");
+    }
+    if (offsets?.has(localHeaderOffset)) throw new Error("Duplicate local entry");
+    offsets?.set(localHeaderOffset, cursor);
+    if (localCrcsByOffset && centralCrc32 !== localCrcsByOffset.get(localHeaderOffset)) {
+      throw new Error("Invalid zip archive: central directory CRC-32 does not match local file entry.");
     }
     cursor += 46 + fileNameLength + extraFieldLength + commentLength;
     recordCount += 1;
@@ -221,13 +233,8 @@ export async function readZipArchive(
   if (limits.skillPackage) {
     const end = findEndOfCentralDirectoryOffset(bytes);
     if (end < 0 || readUint16(bytes, end + 10) > 512) throw new Error("Invalid skill archive");
-    validateCentralDirectory(bytes, end, readUint16(bytes, end + 10));
-    for (let cursor = readUint32(bytes, end + 16); cursor < end;) {
-      const local = readUint32(bytes, cursor + 42);
-      if (descriptors.has(local)) throw new Error("Duplicate local entry");
-      descriptors.set(local, cursor);
-      cursor += 46 + readUint16(bytes, cursor + 28) + readUint16(bytes, cursor + 30) + readUint16(bytes, cursor + 32);
-    }
+    // Streaming entries use central sizes. Verify CRCs after reading local data.
+    validateCentralDirectory(bytes, end, readUint16(bytes, end + 10), null, descriptors);
   }
   let offset = 0;
   // Count every local file header (including directory entries) so the tally can
@@ -236,6 +243,7 @@ export async function readZipArchive(
   let localHeaderCount = 0;
   let totalDecompressedBytes = 0;
   let reachedCentralDirectory = false;
+  const localCrcsByOffset = new Map<number, number>();
 
   while (offset + 4 <= bytes.length) {
     const signature = readUint32(bytes, offset);
@@ -258,6 +266,8 @@ export async function readZipArchive(
     if (limits.skillPackage && (directory === undefined || (generalPurposeFlag & 1))) throw new Error("Invalid skill entry");
     const compressedSize = streaming && directory !== undefined
       ? readUint32(bytes, directory + 20) : readUint32(bytes, offset + 18);
+    const expectedCrc32 = streaming && directory !== undefined
+      ? readUint32(bytes, directory + 16) : readUint32(bytes, offset + 14);
     const fileNameLength = readUint16(bytes, offset + 26);
     const extraFieldLength = readUint16(bytes, offset + 28);
 
@@ -272,6 +282,7 @@ export async function readZipArchive(
       throw new Error("Invalid zip archive: truncated file contents.");
     }
 
+    localCrcsByOffset.set(offset, expectedCrc32);
     localHeaderCount += 1;
     const rawArchivePath = textDecoder.decode(bytes.slice(nameOffset, nameOffset + fileNameLength));
     if (directory !== undefined) {
@@ -285,6 +296,12 @@ export async function readZipArchive(
     const isDirectoryEntry = /\/$/.test(rawArchivePath.replace(/\\/g, "/"));
     if (archivePath && !isDirectoryEntry) {
       const entryBytes = inflateZipEntry(compressionMethod, bytes.slice(bodyOffset, bodyEnd), maxEntryDecompressedBytes);
+      const actualCrc32 = crc32(entryBytes) >>> 0;
+      if (actualCrc32 !== expectedCrc32) {
+        throw new Error(
+          `Invalid zip archive: CRC-32 mismatch for "${archivePath}" (expected ${expectedCrc32.toString(16).padStart(8, "0")}, got ${actualCrc32.toString(16).padStart(8, "0")}).`,
+        );
+      }
       totalDecompressedBytes += entryBytes.length;
       if (totalDecompressedBytes > maxTotalDecompressedBytes) {
         throw new Error(
@@ -320,7 +337,7 @@ export async function readZipArchive(
   if (eocdOffset === -1) {
     throw new Error("Invalid zip archive: missing end-of-central-directory record.");
   }
-  validateCentralDirectory(bytes, eocdOffset, localHeaderCount);
+  validateCentralDirectory(bytes, eocdOffset, localHeaderCount, localCrcsByOffset);
 
   const rootPath = sharedArchiveRoot(entries.map((entry) => entry.path));
   const files: Record<string, CompanyPortabilityFileEntry> = {};

@@ -171,7 +171,7 @@ function ClassicWhatNeedsMe() {
   );
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Decisions" }]);
+    setBreadcrumbs([{ label: "Decisions", translate: true }]);
   }, [setBreadcrumbs]);
 
   // Re-hydrate per-company preferences when the company changes.

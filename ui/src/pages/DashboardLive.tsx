@@ -14,8 +14,8 @@ export function DashboardLive() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Dashboard", href: "/dashboard" },
-      { label: "Live runs" },
+      { label: "Dashboard", translate: true, href: "/dashboard" },
+      { label: "Live runs", translate: true },
     ]);
   }, [setBreadcrumbs]);
 

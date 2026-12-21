@@ -91,7 +91,7 @@ export function Companies() {
   });
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Organizations" }]);
+    setBreadcrumbs([{ label: "Organizations", translate: true }]);
   }, [setBreadcrumbs]);
 
   function startEdit(companyId: string, currentName: string) {

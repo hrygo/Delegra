@@ -1,4 +1,5 @@
 import type { InboxTab } from "./inbox";
+import { delegraT } from "@/i18n/delegra";
 
 /**
  * The single view registry behind the merged Tasks surface (PAP-670).
@@ -21,6 +22,7 @@ export const TASK_VIEW_KEYS = [
   "blocked",
   "recent",
   "everything",
+  "archived",
   "needs_attention",
   "all",
   "active",
@@ -51,23 +53,24 @@ export interface TaskViewGroup {
 
 export const TASK_VIEW_GROUPS: TaskViewGroup[] = [
   {
-    label: "My work",
+    label: delegraT("My work"),
     views: [
-      { key: "mine", label: "Mine", surface: "inbox", inboxTab: "mine", hint: "Assigned to you or waiting on you" },
-      { key: "unread", label: "Unread", surface: "inbox", inboxTab: "unread", hint: "Tasks you touched with new activity" },
-      { key: "blocked", label: "Blocked", surface: "inbox", inboxTab: "blocked", hint: "Blocked tasks, grouped by blocker" },
-      { key: "recent", label: "Recent", surface: "inbox", inboxTab: "recent", hint: "Everything you touched lately" },
-      { key: "everything", label: "Everything", surface: "inbox", inboxTab: "all", hint: "Tasks, approvals, failed runs and join requests" },
+      { key: "mine", label: delegraT("Mine"), surface: "inbox", inboxTab: "mine", hint: delegraT("Assigned to you or waiting on you") },
+      { key: "unread", label: delegraT("Unread"), surface: "inbox", inboxTab: "unread", hint: delegraT("Tasks you touched with new activity") },
+      { key: "blocked", label: delegraT("Blocked"), surface: "inbox", inboxTab: "blocked", hint: delegraT("Blocked tasks, grouped by blocker") },
+      { key: "recent", label: delegraT("Recent"), surface: "inbox", inboxTab: "recent", hint: delegraT("Everything you touched lately") },
+      { key: "everything", label: delegraT("Everything"), surface: "inbox", inboxTab: "all", hint: delegraT("Tasks, approvals, failed runs and join requests") },
+      { key: "archived", label: delegraT("Archived"), surface: "issues", statuses: [], hint: delegraT("Tasks archived for you") },
     ],
   },
   {
-    label: "Organization",
+    label: delegraT("Organization"),
     views: [
-      { key: "needs_attention", label: "Needs attention", surface: "issues", statuses: [], hint: "Tasks with pending decisions", coordinatorOnly: true },
-      { key: "all", label: "All tasks", surface: "issues", statuses: [], hint: "Every task in the organization" },
-      { key: "active", label: "Active", surface: "issues", statuses: ["todo", "in_progress", "monitoring", "in_review", "blocked"], hint: "Open tasks, running or not" },
-      { key: "backlog", label: "Backlog", surface: "issues", statuses: ["backlog"], hint: "Not started yet" },
-      { key: "done", label: "Done", surface: "issues", statuses: ["done", "cancelled"], hint: "Completed and cancelled" },
+      { key: "needs_attention", label: delegraT("Needs attention"), surface: "issues", statuses: [], hint: delegraT("Tasks with pending decisions"), coordinatorOnly: true },
+      { key: "all", label: delegraT("All tasks"), surface: "issues", statuses: [], hint: delegraT("Every task in the organization") },
+      { key: "active", label: delegraT("Active"), surface: "issues", statuses: ["todo", "in_progress", "monitoring", "in_review", "blocked"], hint: delegraT("Open tasks, running or not") },
+      { key: "backlog", label: delegraT("Backlog"), surface: "issues", statuses: ["backlog"], hint: delegraT("Not started yet") },
+      { key: "done", label: delegraT("Done"), surface: "issues", statuses: ["done", "cancelled"], hint: delegraT("Completed and cancelled") },
     ],
   },
 ];

@@ -5,15 +5,17 @@
     "deploy": "deploy"
   },
   "currentDeployment": {
-    "tag": "deploy/v2026.1104.0-canary.1-r1",
-    "commit": "9e71d8344f03b9505b993f5ec9711bd6c8051835",
-    "base": "canary/v2026.1104.0-canary.1",
+    "tag": "deploy/v2026.1214.0-r3",
+    "commit": "63a45b3fe6a46ab9c813de109e5314e9e2cd436f",
+    "base": "v2026.1214.0",
     "patches": [
       "managed-codex-project-auth",
       "native-ssh-macos-process-identity",
+      "native-runner-launch-timestamp-fallback",
       "managed-claude-host-auth-boundary",
       "portable-test-baselines",
       "fork-review-workflow-token",
+      "stable-upgrade-lockfile-review",
       "managed-agent-validation-environment",
       "workspace-test-host-isolation",
       "company-cli-fixture-isolation",
@@ -33,13 +35,58 @@
       "fleet-status-panel",
       "native-authorized-artifact-staging",
       "pinned-shared-pr-ci",
-      "canary-merge-repair"
+      "v2026-1214-ui-gate-fixes",
+      "v2026-1214-sdk-public-input-pins",
+      "v2026-1214-runner-codex-test-initializer",
+      "v2026-1214-live-invalidation-test-stub",
+      "canary-merge-repair",
+      "stable-base-upstream-overlay-policy",
+      "codex-web-search-and-runner-ci-repair",
+      "native-runner-release-fixture-prebuild",
+      "portable-codex-policy-fixtures",
+      "default-codex-app-server",
+      "default-codex-responses-gateway",
+      "localized-git-workspace-recovery",
+      "delegra-arm64-expert-images",
+      "company-export-preview-recovery",
+      "enterprise-intranet-connector-catalog",
+      "delegra-k8s-digest-profile-sizing",
+      "delegra-k8s-routing-evidence",
+      "delegra-k8s-ssa-cilium",
+      "delegra-k8s-gateway-authz",
+      "delegra-k8s-cluster-proxy",
+      "delegra-k8s-v1beta1-warmpool",
+      "delegra-k8s-backpressure-kata",
+      "delegra-k8s-production-wiring",
+      "delegra-k8s-e2e-acceptance",
+      "delegra-employee-experts-api",
+      "delegra-employee-token-exchange",
+      "delegra-employee-experts-persistence",
+      "delegra-employee-experts-acl-isolation",
+      "delegra-employee-experts-runner-isolation",
+      "delegra-employee-experts-dispatch-worker",
+      "delegra-employee-experts-context-assembler",
+      "delegra-employee-experts-runner-bridge",
+      "delegra-db-backup-default-daily",
+      "delegra-k8s-warm-pool-priority-class",
+      "delegra-k8s-prod-kustomize-deployment",
+      "delegra-k8s-gateway-revocation-dns-fanout",
+      "delegra-k8s-plugin-default-alignment",
+      "native-recovery-archive-fixture",
+      "ai-repair-catalog-and-gateway-matching",
+      "kubernetes-termination-and-codex-checkpoint-compatibility",
+      "delegra-private-expert-dispatch-flow",
+      "remote-http-header-fixture-timing",
+      "coordinator-task-view-navigation-race",
+      "mobile-card-scroll-live-announcement-isolation",
+      "headless-sdk-cli-e2e-timeout-headroom",
+      "delegra-ui-zh-cn-localization"
     ]
   },
   "base": {
     "kind": "stable",
-    "ref": "v2026.1202.0",
-    "commit": "1ffe1fecb0d2dab06987d89069fe502842f75d9b"
+    "ref": "v2026.1214.0",
+    "commit": "39ab339c76103f7731d7c6a9e81910985f3516a5"
   },
   "internalPaths": [
     ".delegra/",
@@ -517,13 +564,75 @@
         "c99400fda7dd5085fca0c4a89d6b25caa8b43eff",
         "1c96e4f4907bc408aaf3c70c3fa7a0720fb00178",
         "229a132a9f54f4a3eaf995538915c6c044004ba3",
-        "dcc94b9cd072f9e5d3af2527c95af0f102b039bb"
+        "dcc94b9cd072f9e5d3af2527c95af0f102b039bb",
+        "3268c79f02b04fc4710cb608d6bbfe36ebedbea9",
+        "7b426628a8c3de4724653e603cf1add5ee05b86f",
+        "8fcb9085ee6616674fc76215ffa8f4dc8fc144ed",
+        "0affbbc2af78772335449d12d259aa2c09c11140",
+        "44230fc389bb6193ecf9185023057aa7d21e9d30",
+        "a75d688b22c871b943f04e5766aa90861514fc27",
+        "31d9afed5d2bca94e03ea864f53f6174c7c9df19",
+        "8217b908abe90c72cb8a9fae9f8de2a91c1a2415"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-11-30",
       "retireWhen": "An accepted stable base provides an immutable compatible shared CI workflow and routing contract without a fork snapshot.",
-      "notes": "Pin the fork reusable workflows to immutable commits. Trusted planner inputs come from an accepted upstream commit or a stable mainline ancestor with identical inputs. The scope job runs the matrix for CI, migration and protected lock paths or the full-ci and profile-ci labels. The v2026.1117.0 adoption verifies the published lock content and upstream migration SQL, then checks the byte-identical Delegra migration at 0452.",
-      "verifiedAt": "2026-11-20"
+      "notes": "Pin the fork reusable workflows to immutable commits. Trusted planner inputs come from an accepted upstream commit or a stable mainline ancestor with identical inputs. The scope job runs the matrix for CI, migration and protected lock paths or the full-ci and profile-ci labels. During a stable adoption, the trusted policy verifies the published lock content and upstream migration SQL, checks the byte-identical Delegra migrations at their renumbered positions, and evaluates the CI test budget against the published release so accepted upstream tests do not look new.",
+      "verifiedAt": "2026-12-19"
+    },
+    {
+      "id": "v2026-1214-ui-gate-fixes",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "a2291fc60e0f4fb37fb4cae79ed574ae7c8dfa6a",
+        "31cb12597fd3a37fd7e9a897ac92ca462d03ed14",
+        "127f53f2594c9ace2f1c36ffc8084abd47c96de5"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-31",
+      "verifiedAt": "2026-12-19",
+      "retireWhen": "An accepted stable base passes pnpm check:token-gates and check-query-error-rendering.mjs --enforce without these edits.",
+      "notes": "Restores the fork UI gates after upstream v2026.1214.0 added two PR reference strings and one arbitrary grid template and the Delegra New Agent test harness disabled query retries. Uses the existing --gtc-13 grid token, removes the hex-like #123 text from the test fixtures, marks the test-only retry override, and replaces the Dot verification test's wall-clock sleep with vi.waitFor."
+    },
+    {
+      "id": "v2026-1214-sdk-public-input-pins",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "6296676ada1f4bde0983a7765401340c3a118ed8"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-31",
+      "verifiedAt": "2026-12-19",
+      "retireWhen": "An accepted stable base ships tests/runner-e2e/source-sdk-public-inputs.json matching its three updated plugin inputs.",
+      "notes": "Refreshes the reviewed Runner SDK public-input registry for the three packages/shared plugin type, validator, and validator-test files changed by v2026.1214.0. The offline generator preserved all compiler, parser, zod, runtime, and lock identities; the public-inputs and evidence suites pass."
+    },
+    {
+      "id": "v2026-1214-runner-codex-test-initializer",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "54acaa5a0b55058c4ffda7a3b9418cfc8728d399"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-31",
+      "verifiedAt": "2026-12-19",
+      "retireWhen": "An accepted stable base includes launch_policy and include_collaboration_mode_instructions in the history-probe CodexProviderConfig test initializer.",
+      "notes": "Completes the upstream v2026.1214.0 history-probe test initializer with the two optional CodexProviderConfig fields introduced by the same stable release. The values remain None so the fixture keeps its app-server-only launch contract; cargo test --release --workspace --no-run passes."
+    },
+    {
+      "id": "v2026-1214-live-invalidation-test-stub",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "ebaa228469ce48e1dfc636e0bf75af7e3f4aa485"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2026-12-31",
+      "verifiedAt": "2026-12-19",
+      "retireWhen": "The absorbed inbox-badge fork test retires, or upstream's status invalidation provides the query cache it reads.",
+      "notes": "Adds the queryClient.getQueryCache stub to the fork inbox failed-run invalidation test so the shouldRefreshStarPromptDone lookup added by v2026.1214.0 runs against the mock."
     },
     {
       "id": "canary-merge-repair",
@@ -641,11 +750,12 @@
       "status": "active",
       "commits": [
         "fdcadc7e9af28ff7ca3b195a1b69b5986c47ed33",
-        "219887c7a963a6eaffc59b3a2c1b74bfbd912ba0"
+        "219887c7a963a6eaffc59b3a2c1b74bfbd912ba0",
+        "837e309de9c10ee66568678329213628b7fd4b1b"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-12-11",
-      "verifiedAt": "2026-11-20",
+      "verifiedAt": "2026-12-19",
       "retireWhen": "An accepted upstream release can express the Delegra new-Codex custom Responses connection default without a fork-only change.",
       "notes": "Delegra-specific preference for new Codex agents. Users supply the gateway URL and credentials. Existing agents and explicit connected choices remain unchanged. This preference is not imposed on upstream installations."
     },
@@ -711,11 +821,12 @@
         "61baff98fff14c79eb5591a7b6cd0a3066681622",
         "a5e763af9ba8a588543c46c95d8dd00c8d11e8b3",
         "ad089e525de914d655839f079c4ce831c50e6422",
-        "d1c9d54f6cc15dd240601e70787af3630ad95aed"
+        "d1c9d54f6cc15dd240601e70787af3630ad95aed",
+        "681f461d45350a3e240edf80545191ee7ab2c60b"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-12-12",
-      "verifiedAt": "2026-11-20",
+      "verifiedAt": "2026-12-19",
       "retireWhen": "An accepted upstream release offers an equivalent configurable catalog that preserves existing applications and connections, or Delegra no longer needs this catalog policy.",
       "notes": "Curate the Browse catalog for intranet and personal workflows. Show explicitly selected entries across sources, hide other unreviewed entries before pagination, and preserve saved applications and connections. The policy does not change the server catalog, credentials, authorization, or agent runtimes."
     },
@@ -1034,29 +1145,29 @@
     {
       "id": "native-runner-shard-verification",
       "kind": "upstream-backport",
-      "status": "active",
+      "status": "absorbed",
       "upstreamPr": "paperclipai/paperclip#22974",
       "commits": [
         "bbe4911e11315e63749b2b8c6653b9eb88d0766c"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-12-17",
-      "verifiedAt": "2026-12-03",
+      "verifiedAt": "2026-12-19",
       "retireWhen": "The accepted stable base uses the same native Runner shard selection during execution and dry-run verification.",
-      "notes": "Backports the shard selection and partition test from upstream 331e1a9fd3891b5be21d6bb1cd7edab58cd29fce. The v2026.1202.0 runner already supports sharding in release verification."
+      "notes": "Absorbed by stable v2026.1214.0: upstream #22974 (331e1a9fd3) shards the native-server and chat lanes and keeps the dry-run partition test, matching the fork backport."
     },
     {
       "id": "apps-dark-mode-sidebar-e2e",
       "kind": "fork-only",
-      "status": "active",
+      "status": "retired",
       "commits": [
         "a4efdbc1ab95bd8fb69a4a47a5d988619d626712"
       ],
       "owner": "hrygo",
       "reviewBy": "2026-12-17",
-      "verifiedAt": "2026-12-03",
+      "verifiedAt": "2026-12-19",
       "retireWhen": "The accepted stable base opens the workspace menu in the Apps dark-mode test or retires the spec.",
-      "notes": "Opens the workspace menu before locating Connectors on the advanced Apps route. Retains the supported navigation and connection lifecycle checks on v2026.1202.0."
+      "notes": "Retired with stable v2026.1214.0: upstream pruned tests/e2e/apps-dark-mode-shots.spec.ts in the PR CI test pruning, so the fork-only menu-navigation adjustment no longer applies."
     },
     {
       "id": "native-recovery-archive-fixture",
@@ -1135,6 +1246,81 @@
       "verifiedAt": "2026-12-18",
       "retireWhen": "Upstream supports equivalent company-scoped Nacos discovery, installation and version selection.",
       "notes": "Nacos 3.x namespace selection, preview digest verification, managed snapshots and agent version selection. Tested discovery and ZIP preview against Nacos 3.3.1. Database and sandbox installation checks pending."
+    },
+    {
+      "id": "remote-http-header-fixture-timing",
+      "kind": "upstream-pr",
+      "status": "active",
+      "upstreamPr": "paperclipai/paperclip#24369",
+      "upstreamBase": "8066362f26ca441393412586a08823c1a897a081",
+      "upstreamHead": "6e82fd20ace3ce3e47487a16572768f28c44743a",
+      "upstreamCommits": [
+        "6e82fd20ace3ce3e47487a16572768f28c44743a"
+      ],
+      "commits": [
+        "5283c6c5b17c94170f8707537dae362adf39e137"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2027-01-12",
+      "verifiedAt": "2026-12-19",
+      "retireWhen": "An accepted stable release contains paperclipai/paperclip#24369 (the HTTP fixture waits for the request and the artifact hedge honors an already-due deadline).",
+      "notes": "Backport of upstream #24369 because Linux with Node 24.24+ fails the header-trickling remote HTTP fixture with ECONNRESET before the hard deadline. The fixture now sends headers only after the request arrives; the artifact waiter returns when its hedge deadline has already passed."
+    },
+    {
+      "id": "coordinator-task-view-navigation-race",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "ff138eb4cdbb42991910d46dfa39805b14e0a049"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2027-01-12",
+      "verifiedAt": "2026-12-19",
+      "retireWhen": "The accepted stable base removes the experimental Cases navigation or prevents stale task-view canonicalization from replacing an in-flight route transition.",
+      "notes": "Fixes the v2026.1214.0 CI regression where resolving workspace preferences rendered the old Tasks screen in a BrowserRouter transition, and its view canonicalization replaced a pending Cases navigation with /issues?view=all. Both task-view redirects now require the React location to match the browser location. Unit and browser regressions cover the pending-route case and normal view canonicalization."
+    },
+    {
+      "id": "mobile-card-scroll-live-announcement-isolation",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "d752bb856985d56bb9f2e863d7307af831889755"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2027-01-12",
+      "verifiedAt": "2026-12-19",
+      "retireWhen": "The accepted stable base isolates the E2E announcement feed from the public live announcement or keeps the mobile card-scroll spec clear of the announcement overlay.",
+      "notes": "The v2026.1214.0 mobile card-scroll browser test failed when the live public announcement feed rendered the Slack card over the mobile composer and hid the approval action it scrolls into view. The spec now answers /api/announcements/current with null for its own page, matching the isolation already used by cases-read-only."
+    },
+    {
+      "id": "headless-sdk-cli-e2e-timeout-headroom",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "b13c4d4321017eeb5587182eff9f9f64570fad7a"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2027-01-12",
+      "verifiedAt": "2026-12-19",
+      "retireWhen": "The accepted stable base raises the headless SDK CLI E2E test timeouts or removes enough per-test CLI spawn overhead that 90 seconds stays reliable on hosted runners.",
+      "notes": "The v2026.1214.0 headless-e2e-sdk-cli test spawns the pc CLI through tsx for every step. It passed in about 50 seconds locally and 76 seconds on the earlier CI runner, then timed out at the 90 second per-test limit twice on slower hosted runners. Both test timeouts now allow 180 seconds; the assertions are unchanged."
+    },
+    {
+      "id": "delegra-ui-zh-cn-localization",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "2c931128c38f79402b00954afda5e20d641474f7",
+        "1f70f2134c85874bc31f6ad2ed726a25df9f69f7",
+        "8ce3a29d77d93f07ab880f1595865d48b1895863",
+        "9eb7d72efd6c61ed1445aa061c0fec85d46fd74a",
+        "bc3432d90f8077036517eabd7e69cf8a6dda7a56"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2027-01-12",
+      "verifiedAt": "2026-12-20",
+      "retireWhen": "An accepted upstream stable release provides a first-class localization surface and an official zh-CN locale pack that can replace the fork-owned display transform, or Delegra retires its Chinese UI requirement.",
+      "notes": "Adds the fork-owned source-text zh-CN catalog, build-time display transform, local locale preference, auth/account-menu language switch, and validation tooling under .delegra/i18n. Production builds default to zh-CN; development and NODE_ENV=test builds stay English unless DELEGRA_DEFAULT_LOCALE overrides them. Locale strings are display-only and UI data objects/API payloads are not transformed. English-locale interpolation preserves runtime values in accessibility labels and badges. Breadcrumb state marks static source labels for translation without changing optional header-seed serialization. Verified the catalog gate (5,767 translated / 5,806 transformable UI messages, 99.3% coverage), 43 focused Vitest tests across 6 files, UI typecheck, UI build, token gates, and real-browser checks of the dashboard, tasks page, workspace menu, agents page, and command palette."
     }
   ],
   "previousStableBases": [
@@ -1142,6 +1328,11 @@
       "kind": "stable",
       "ref": "v2026.1117.0",
       "commit": "c0f132898d2a2677312d8c72096187b27a3d9a38"
+    },
+    {
+      "kind": "stable",
+      "ref": "v2026.1202.0",
+      "commit": "1ffe1fecb0d2dab06987d89069fe502842f75d9b"
     }
   ]
 }

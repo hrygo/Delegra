@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { IssueBlockerAttention } from "@paperclipai/shared";
+import { delegraT } from "@/i18n/delegra";
 import { cn } from "../lib/utils";
 import { StatusGlyph, type StatusGlyphSize } from "./StatusGlyph";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -39,6 +40,7 @@ export function StatusIcon({ status, displayStatus: presentationStatus, external
   const [open, setOpen] = useState(false);
   const presentation = { status, displayStatus: presentationStatus, externalConversationState, blockerAttention };
   const { glyphStatus, label, ariaLabel } = resolveTaskStatusPresentation(presentation);
+  const changeStatusLabel = delegraT("Change status (current: {{status}})", { values: { status: ariaLabel } });
 
   const glyphIcon = (
     <StatusGlyph
@@ -68,7 +70,7 @@ export function StatusIcon({ status, displayStatus: presentationStatus, external
   const trigger = showLabel ? (
     <button
       type="button"
-      aria-label={`Change status (current: ${ariaLabel})`}
+      aria-label={changeStatusLabel}
       className="inline-flex min-h-5 items-center gap-1.5 cursor-pointer hover:bg-accent/50 rounded px-1 -mx-1 py-0.5 transition-colors"
     >
       {glyph}
@@ -78,7 +80,7 @@ export function StatusIcon({ status, displayStatus: presentationStatus, external
     <button
       type="button"
       data-slot="icon-button"
-      aria-label={`Change status (current: ${ariaLabel})`}
+      aria-label={changeStatusLabel}
       className="inline-flex cursor-pointer items-center justify-center rounded-sm focus-visible:outline-none focus-visible:ring-(length:--rad-3) focus-visible:ring-ring"
     >
       {glyph}
@@ -101,7 +103,11 @@ export function StatusIcon({ status, displayStatus: presentationStatus, external
             }}
           >
             {/* The current row is the task's state: draw it exactly like the trigger. */}
-            <StatusIcon {...(s === status ? presentation : { status: s })} size="lg" />
+            <StatusIcon
+              {...(s === status ? presentation : { status: s })}
+              size="lg"
+              className={s === "in_progress" && s !== status ? "motion-safe:animate-none" : undefined}
+            />
             {taskStatusLabel(s)}
           </Button>
         ))}

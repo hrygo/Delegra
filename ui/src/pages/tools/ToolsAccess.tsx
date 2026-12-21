@@ -40,13 +40,13 @@ export function ToolsAccess() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: selectedCompany?.name ?? "Company", href: "/dashboard" },
-      { label: "Apps", href: "/apps" },
+      { label: selectedCompany?.name ?? "Company", translate: !selectedCompany?.name, href: "/dashboard" },
+      { label: "Apps", translate: true, href: "/apps" },
       ...(advanced
-        ? [{ label: "Advanced setup" }]
+        ? [{ label: "Advanced setup", translate: true }]
         : [
-            { label: "Advanced setup", href: advancedTabHref("paste-config") },
-            { label: tabLabel ?? "Developer tools" },
+            { label: "Advanced setup", translate: true, href: advancedTabHref("paste-config") },
+            { label: tabLabel ?? "Developer tools", translate: true },
           ]),
     ]);
     return () => setBreadcrumbs([]);

@@ -1,4 +1,5 @@
 import type { IssueBlockerAttention } from "@paperclipai/shared";
+import { delegraT } from "@/i18n/delegra";
 
 /**
  * Everything a task status surface needs to pick its glyph and label. Every
@@ -24,49 +25,61 @@ export interface TaskStatusPresentation {
 }
 
 export function taskStatusLabel(status: string): string {
-  return status.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  const label = status.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return delegraT(label);
 }
 
 function blockedAttentionLabel(blockerAttention: IssueBlockerAttention | null | undefined) {
-  if (!blockerAttention || blockerAttention.state === "none") return "Blocked";
+  if (!blockerAttention || blockerAttention.state === "none") return delegraT("Blocked");
 
   if (blockerAttention.reason === "active_child") {
     const count = blockerAttention.coveredBlockerCount;
     if (count === 1 && blockerAttention.sampleBlockerIdentifier) {
-      return `Blocked · waiting on active sub-task ${blockerAttention.sampleBlockerIdentifier}`;
+      return delegraT("Blocked · waiting on active sub-task {{identifier}}", {
+        values: { identifier: blockerAttention.sampleBlockerIdentifier },
+      });
     }
-    if (count === 1) return "Blocked · waiting on 1 active sub-task";
-    return `Blocked · waiting on ${count} active sub-tasks`;
+    if (count === 1) return delegraT("Blocked · waiting on 1 active sub-task");
+    return delegraT("Blocked · waiting on {{count}} active sub-tasks", { values: { count } });
   }
 
   if (blockerAttention.reason === "active_dependency") {
     const count = blockerAttention.coveredBlockerCount;
     if (count === 1 && blockerAttention.sampleBlockerIdentifier) {
-      return `Blocked · covered by active dependency ${blockerAttention.sampleBlockerIdentifier}`;
+      return delegraT("Blocked · covered by active dependency {{identifier}}", {
+        values: { identifier: blockerAttention.sampleBlockerIdentifier },
+      });
     }
-    if (count === 1) return "Blocked · covered by 1 active dependency";
-    return `Blocked · covered by ${count} active dependencies`;
+    if (count === 1) return delegraT("Blocked · covered by 1 active dependency");
+    return delegraT("Blocked · covered by {{count}} active dependencies", { values: { count } });
   }
 
   if (blockerAttention.reason === "stalled_review") {
     const count = blockerAttention.stalledBlockerCount;
     const leaf = blockerAttention.sampleStalledBlockerIdentifier ?? blockerAttention.sampleBlockerIdentifier;
-    if (count === 1 && leaf) return `Blocked · review stalled on ${leaf}`;
-    if (count === 1) return "Blocked · review stalled with no clear next step";
-    return `Blocked · ${count} reviews stalled with no clear next step`;
+    if (count === 1 && leaf) {
+      return delegraT("Blocked · review stalled on {{identifier}}", { values: { identifier: leaf } });
+    }
+    if (count === 1) return delegraT("Blocked · review stalled with no clear next step");
+    return delegraT("Blocked · {{count}} reviews stalled with no clear next step", { values: { count } });
   }
 
   if (blockerAttention.reason === "attention_required") {
     const count = blockerAttention.attentionBlockerCount || blockerAttention.unresolvedBlockerCount;
-    const attentionCopy = `${count} ${count === 1 ? "blocker needs" : "blockers need"} attention`;
+    const attentionCopy = delegraT(
+      count === 1 ? "{{count}} blocker needs attention" : "{{count}} blockers need attention",
+      { values: { count } },
+    );
     const coveredCount = blockerAttention.coveredBlockerCount;
     if (coveredCount > 0) {
-      return `Blocked · ${attentionCopy}; ${coveredCount} covered by active work`;
+      return delegraT("Blocked · {{attention}}; {{count}} covered by active work", {
+        values: { attention: attentionCopy, count: coveredCount },
+      });
     }
-    return `Blocked · ${attentionCopy}`;
+    return delegraT("Blocked · {{attention}}", { values: { attention: attentionCopy } });
   }
 
-  return "Blocked";
+  return delegraT("Blocked");
 }
 
 /**

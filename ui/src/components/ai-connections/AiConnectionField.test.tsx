@@ -18,7 +18,7 @@ vi.mock("@/api/ai-connections", () => ({ aiConnectionsApi: mocks }));
 vi.mock("./AiConnectionCredentialStep", () => ({
   AiConnectionCredentialStep: (props: ComponentProps<typeof AiConnectionCredentialStep>) => {
     credentialProps = props;
-    return <div>Provider sign-in</div>;
+    return <div>Provider sign-in{props.defaults}</div>;
   },
 }));
 vi.mock("./AiProviderSetup", () => ({ AiProviderSetup: (props: ComponentProps<typeof AiProviderSetup>) => { providerSetupProps = props; return <div>Advanced provider setup</div>; } }));
@@ -66,6 +66,7 @@ async function click(label: string) {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   credentialProps = undefined;
   providerSetupProps = undefined;
   mocks.setDefault.mockResolvedValue({});
@@ -74,7 +75,7 @@ beforeEach(() => {
   root = createRoot(container);
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
 });
-afterEach(() => { flushSync(() => root.unmount()); client.clear(); container.remove(); });
+afterEach(() => { flushSync(() => root.unmount()); client.clear(); container.remove(); vi.unstubAllGlobals(); });
 
 it("reconnects the unavailable personal default in place", async () => {
   await mount([account()]);
