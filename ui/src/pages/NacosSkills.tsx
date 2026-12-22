@@ -22,7 +22,7 @@ export function NacosPreview({ entry, installed, companyId, namespaceId, close, 
   const preview = useQuery({
     queryKey: ["nacos-preview", companyId, namespaceId, entry.key, version],
     queryFn: () => api.post<Preview>(path + "/preview", { namespaceId, name: entry.name, version }),
-    retry: false, gcTime: 0, refetchOnWindowFocus: false,
+    gcTime: 0, refetchOnWindowFocus: false,
   });
   const install = useMutation({
     mutationFn: () => api.post(path + "/install", {
@@ -91,7 +91,7 @@ export function useNacosDiscovery(companyId: string, enabled: boolean, search: s
     queryKey: ["nacos-namespaces", companyId],
     queryFn: () => api.get<{ configured: boolean; items?: { id: string; name: string }[]; defaultId?: string }>(
       path + "/namespaces"),
-    enabled, retry: false, staleTime: 60000,
+    enabled, staleTime: 60000,
   });
   const options = spaces.data?.items ?? [];
   const active = options.find(item => item.id === selected) ?? options.find(item => item.id === spaces.data?.defaultId) ?? options[0];
@@ -102,7 +102,7 @@ export function useNacosDiscovery(companyId: string, enabled: boolean, search: s
       path + "?" + new URLSearchParams({ namespaceId, q: query, page: String(pageParam) })),
     initialPageParam: 1,
     getNextPageParam: (page, pages) => page.more ? pages.length + 1 : undefined,
-    enabled: enabled && !!namespaceId, retry: false, staleTime: 60000,
+    enabled: enabled && !!namespaceId, staleTime: 60000,
   });
   const denied = spaces.error instanceof ApiError && spaces.error.status === 403;
   const available = enabled && !denied && !!(spaces.data?.configured || spaces.error);
