@@ -358,6 +358,7 @@ export function AgentSkillsTab({ agent, companyId }: { agent: Agent; companyId?:
       : unsupportedMessage;
     const showReleasePicker =
       releasePickerActive && variant === "enabled" && row.key === PAPERCLIP_CORE_SKILL_KEY;
+    const nacos = row.key.startsWith("nacos/") ? companySkillByKey.get(row.key) : undefined;
     const pinnedVersionId = versionPins[row.key] ?? null;
     const pinnedRelease = pinnedVersionId
       ? paperclipReleases.find((release) => release.id === pinnedVersionId) ?? null
@@ -373,14 +374,20 @@ export function AgentSkillsTab({ agent, companyId }: { agent: Agent; companyId?:
         disabledReason={rowDisabledReason}
         onCheckedChange={(next) => toggleSkill(row.key, next)}
         badge={
-          showReleasePicker && pinnedRelease ? (
+          nacos ? (
+            <Badge variant="secondary">Nacos · {pinnedVersionId ? "Pinned" : nacos.sourceRef}</Badge>
+          ) : showReleasePicker && pinnedRelease ? (
             <Badge variant="secondary" className="text-(length:--text-nano)">
               Beta · {releaseShortLabel(pinnedRelease)}
             </Badge>
           ) : undefined
         }
         accessory={
-          showReleasePicker ? (
+          nacos && companyId && betaSkillsEnabled && variant === "enabled" ? (
+            <NacosVersion companyId={companyId} skillId={nacos.id} value={pinnedVersionId}
+              disabled={rowDisabled || syncSkills.isPending}
+              onChange={id => handleReleaseChange(row.key, id)} />
+          ) : showReleasePicker ? (
             <AgentSkillReleasePicker
               releases={paperclipReleases}
               value={pinnedVersionId}
@@ -628,4 +635,20 @@ function EmptyLibraryCard() {
       </Button>
     </div>
   );
+}
+
+function NacosVersion({ companyId, skillId, value, disabled, onChange }: {
+  companyId: string; skillId: string; value: string | null; disabled: boolean; onChange: (id: string | null) => void;
+}) {
+  const versions = useQuery({
+    queryKey: queryKeys.companySkills.versions(companyId, skillId),
+    queryFn: () => companySkillsApi.versions(companyId, skillId),
+  });
+  return <select className="max-w-48 rounded-md border bg-background p-1 text-xs" aria-label="Installed skill version"
+    value={value ?? ""} disabled={disabled || !versions.data} onClick={e => e.stopPropagation()}
+    onChange={e => onChange(e.target.value || null)}>
+    <option value="">{versions.error ? "Versions unavailable" : "Company default"}</option>
+    {value && !versions.data?.some(v => v.id === value) && <option value={value}>Pinned version</option>}
+    {versions.data?.map(v => <option key={v.id} value={v.id}>{v.label ?? "Local"} · r{v.revisionNumber}</option>)}
+  </select>;
 }

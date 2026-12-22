@@ -400,7 +400,7 @@ export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridg
 
   async function reconcileTerminalRuns(): Promise<void> {
     if (!deps.db) return;
-    const terminalRuns = await deps.db
+    const boundRuns = await deps.db
       .select({
         taskId: employeeExpertTasks.taskId,
         companyId: heartbeatRuns.companyId,
@@ -408,6 +408,8 @@ export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridg
         runId: heartbeatRuns.id,
         runGeneration: employeeExpertTasks.runGeneration,
         runStatus: heartbeatRuns.status,
+        finishedAt: heartbeatRuns.finishedAt,
+        taskStatus: employeeExpertTasks.status,
         resultJson: heartbeatRuns.resultJson,
         error: heartbeatRuns.error,
       })
@@ -418,11 +420,26 @@ export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridg
       ))
       .where(and(
         inArray(employeeExpertTasks.status, ["queued", "running"]),
-        inArray(heartbeatRuns.status, ["succeeded", "failed", "timed_out", "cancelled", "interrupted"]),
+        inArray(heartbeatRuns.status, ["queued", "running", "succeeded", "failed", "timed_out", "cancelled", "interrupted"]),
       ));
 
-    for (const row of terminalRuns) {
+    for (const row of boundRuns) {
       try {
+        // A dispatch receipt only binds a run. Admission and requeue happen independently.
+        if (row.runStatus === "queued" || row.runStatus === "running") {
+          if (row.taskStatus !== row.runStatus) {
+            await deps.db.update(employeeExpertTasks)
+              .set({ status: row.runStatus, updatedAt: new Date() })
+              .where(and(
+                eq(employeeExpertTasks.taskId, row.taskId),
+                eq(employeeExpertTasks.runGeneration, row.runGeneration),
+                eq(employeeExpertTasks.runId, row.runId),
+                eq(employeeExpertTasks.status, row.taskStatus),
+                eq(employeeExpertTasks.cancelRequested, false),
+              ));
+          }
+          continue;
+        }
         const task = await deps.store.findTaskById(row.taskId);
         if (!task || task.runId !== row.runId || task.runGeneration !== row.runGeneration || task.cancelRequested) continue;
         const intent = (await deps.store.listDispatchIntents(task.taskId)).find((candidate) =>
@@ -471,7 +488,14 @@ export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridg
               }),
             }
           : baseResult;
-        const outcome = row.runStatus === "succeeded"
+        // The runner can persist the terminal state before its result. Leave the
+        // intent dispatched so the next poll can pick up the committed payload.
+        const missingResult = row.runStatus === "succeeded" && !pendingQuestions.length
+          && !Object.values(baseResult).some(value =>
+            typeof value === "string" ? value.trim().length > 0 : value != null);
+        if (missingResult && (!row.finishedAt || Date.now() - row.finishedAt.getTime() < 60_000)) continue;
+
+        const outcome = missingResult ? "failed" : row.runStatus === "succeeded"
           ? pendingQuestions.length > 0 ? "waiting_user" : "completed"
           : row.runStatus === "cancelled" ? "cancelled" : "failed";
 
@@ -482,7 +506,7 @@ export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridg
           intentKind: intent.kind,
           outcome,
           result,
-          errorMessage: outcome === "failed" ? row.error ?? row.runStatus : undefined,
+          errorMessage: missingResult ? "Runner result was not persisted" : outcome === "failed" ? row.error ?? row.runStatus : undefined,
         });
       } catch (error) {
         logger.warn({ taskId: row.taskId, runId: row.runId, errorType: error instanceof Error ? error.name : typeof error }, "Employee expert terminal run reconciliation failed; will retry");
@@ -597,6 +621,7 @@ export function createPgEmployeeExpertRunnerBridge(deps: {
           id: nativeIssueId,
           title: `Private expert task ${task.taskId}`,
           description: task.taskText,
+          createdByUserId: task.responsibleUserId,
           status: "todo",
           assigneeAgentId: task.expertId,
           visibility: "private",

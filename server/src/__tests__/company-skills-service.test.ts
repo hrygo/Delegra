@@ -2106,6 +2106,24 @@ describeEmbeddedPostgres("companySkillService.list", () => {
     ]);
   });
 
+  it("publishes Nacos revisions without overwriting concurrent changes or unrelated skills", async () => {
+    const companyId = randomUUID();
+    await db.insert(companies).values({ id: companyId, name: "Nacos", issuePrefix: "N" + companyId.slice(0, 6).toUpperCase() });
+    const pack = (version: string) => {
+      const markdown = "---\nname: reports\ndescription: Prepare reports\n---\nReport " + version;
+      const contents = { "SKILL.md": markdown, "references/sample.md": version };
+      return { namespaceId: "test", name: "reports", key: "nacos/test/reports", version, sha256: version, markdown, paths: Object.keys(contents), contents };
+    };
+    const first = await svc.installNacos(companyId, pack("1"), null, {});
+    expect(first.currentVersionId).toBeTruthy();
+    const second = await svc.installNacos(companyId, pack("2"), first.currentVersionId, {});
+    expect(second.id).toBe(first.id);
+    expect(second.currentVersionId).not.toBe(first.currentVersionId);
+    expect(second.sourceRef).toBe("2");
+    await expect(svc.installNacos(companyId, pack("3"), first.currentVersionId, {})).rejects.toThrow(/changed/);
+    await expect(svc.installNacos(companyId, { ...pack("3"), key: "nacos/other/reports" }, null, {})).rejects.toThrow(/already/);
+  });
+
   it("defaults package conflicts to skip and reports skip, rename, and explicit replace outcomes", async () => {
     const companyId = randomUUID();
     await db.insert(companies).values({

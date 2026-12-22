@@ -27,6 +27,7 @@ export interface SkillsToolbarProps {
   onSearchChange: (value: string) => void;
   sort: DiscoverySort;
   onSortChange: (value: DiscoverySort) => void;
+  namespaceControl?: React.ReactNode;
   availableSources: { value: string; label: string }[];
   sourceBadgeFilter: string;
   setSourceBadgeFilter: (value: string) => void;
@@ -44,7 +45,7 @@ export interface SkillsToolbarProps {
 }
 
 /** Shared shipped Skills controls. Canonical proposal: Components / Toolbars / Skills. */
-export function SkillsToolbar({ viewTitle, viewDescription, searchLabel, search, onSearchChange, sort, onSortChange, availableSources, sourceBadgeFilter, setSourceBadgeFilter, onScan, scanPending, onCreate, onBrowseDiscover, onImport, onImportFromProject, folderControl, onCreateFolder, selectMode, onToggleSelectMode, navigation }: SkillsToolbarProps) {
+export function SkillsToolbar({ viewTitle, viewDescription, searchLabel, search, onSearchChange, sort, onSortChange, namespaceControl, availableSources, sourceBadgeFilter, setSourceBadgeFilter, onScan, scanPending, onCreate, onBrowseDiscover, onImport, onImportFromProject, folderControl, onCreateFolder, selectMode, onToggleSelectMode, navigation }: SkillsToolbarProps) {
   return (
     <div data-canonical-toolbar="skills" role="toolbar" aria-label="Skills controls" className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
       <div className="w-full">
@@ -70,7 +71,7 @@ export function SkillsToolbar({ viewTitle, viewDescription, searchLabel, search,
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      {availableSources.length > 1 ? (
+      {availableSources.length > 1 || availableSources.some(item => item.value === "nacos") ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="sm">
@@ -95,13 +96,14 @@ export function SkillsToolbar({ viewTitle, viewDescription, searchLabel, search,
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
+      {namespaceControl}
       <Button
         variant="ghost"
         size="icon-sm"
         onClick={() => onScan()}
         disabled={scanPending}
-        aria-label="Scan project workspaces for skills"
-        title="Scan project workspaces for skills"
+        aria-label={namespaceControl ? "Refresh Nacos skills" : "Scan project workspaces for skills"}
+        title={namespaceControl ? "Refresh Nacos skills" : "Scan project workspaces for skills"}
       >
         <RefreshCw className={cn("h-4 w-4", scanPending && "animate-spin")} />
       </Button>

@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
 
+test.beforeEach(async ({ page }) => {
+  // Public announcements must not cover controls in short-viewport acceptance tests.
+  await page.route("**/api/announcements/current", route =>
+    route.fulfill({ json: null }));
+});
+
 test("project creation and repository configuration persist on a short mobile viewport", async ({ page }) => {
   test.setTimeout(120_000);
   const createdCompany = await page.request.post("/api/companies", { data: { name: "Repository UX" } });

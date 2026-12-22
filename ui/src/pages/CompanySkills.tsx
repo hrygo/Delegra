@@ -28,6 +28,7 @@ import type {
   CompanySkillUpdateStatus,
   CompanySkillVersionSummary,
 } from "@paperclipai/shared";
+import { mergeNacosCards, NacosPreview, useNacosDiscovery } from "./NacosSkills";
 import { companySkillsApi } from "../api/companySkills";
 import { ConnectedAppSkills } from "../components/skills/ConnectedAppSkills";
 import { foldersApi } from "../api/folders";
@@ -597,6 +598,7 @@ export function skillDetailBreadcrumbs(
 }
 
 export type DiscoveryCard = {
+  nacos?: { key: string; name: string; description: string; latest: string; versions: string[] };
   key: string;
   skillId: string | null;
   folderId?: string | null;
@@ -712,7 +714,7 @@ export function buildDiscoveryCards(
       forkedFrom: Boolean(skill.forkedFromSkillId),
       updatedAt: new Date(skill.updatedAt).getTime() || 0,
       sourceBadge: skill.sourceBadge,
-      sourceLabel: skill.sourceLabel,
+      sourceLabel: skill.key.startsWith("nacos/") ? "Nacos" : skill.sourceLabel,
       sourceKind: skill.catalogKind ?? catalogMatch?.kind ?? null,
     });
   }
@@ -831,7 +833,7 @@ function SkillCard({
   onCreateFolderAndMove?: (card: DiscoveryCard) => void;
   onOpenMove?: (card: DiscoveryCard) => void;
 }) {
-  const source = sourceMeta(card.sourceBadge ?? "catalog", card.sourceLabel ?? null);
+  const source = sourceMeta(card.key.startsWith("nacos/") ? "catalog" : card.sourceBadge ?? "catalog", card.sourceLabel ?? null);
   const SourceIcon = source.icon;
   const badgeFolder = showFolderBadge && card.installed
     ? (card.folderId ? folders?.find((folder) => folder.id === card.folderId) ?? null : null)
@@ -1031,6 +1033,7 @@ function CategoryNav({
 }
 
 export function DiscoveryGrid({
+  nacos,
   collectionView,
   navigation,
   tab,
@@ -1082,6 +1085,7 @@ export function DiscoveryGrid({
   showBrowseRails = true,
 }: {
   collectionView?: "authored";
+  nacos?: ReturnType<typeof useNacosDiscovery>;
   navigation?: React.ReactNode;
   tab: DiscoveryTab;
   categories: DiscoveryCategory[];
@@ -1151,7 +1155,9 @@ export function DiscoveryGrid({
   const [sourceBadgeFilter, setSourceBadgeFilter] = useState<string>("all");
   const availableSources = useMemo(() => {
     const facets = new Map<string, string>();
+    if (nacos?.available) facets.set("nacos", "Nacos");
     for (const card of cards) {
+      if (card.key.startsWith("nacos/")) { facets.set("nacos", "Nacos"); continue; }
       if (card.sourceKind) {
         facets.set(`kind:${card.sourceKind}`, card.sourceKind === "bundled" ? "Bundled" : "Optional");
       }
@@ -1161,7 +1167,7 @@ export function DiscoveryGrid({
     }
     return Array.from(facets, ([value, label]) => ({ value, label }))
       .sort((left, right) => left.label.localeCompare(right.label));
-  }, [cards]);
+  }, [cards, nacos?.available]);
   useEffect(() => {
     if (sourceBadgeFilter !== "all" && !availableSources.some((source) => source.value === sourceBadgeFilter)) {
       setSourceBadgeFilter("all");
@@ -1171,10 +1177,12 @@ export function DiscoveryGrid({
     () => sourceBadgeFilter === "all"
       ? cards
       : cards.filter((card) => {
+          if (sourceBadgeFilter === "nacos") return nacos?.available ? !!card.nacos : card.key.startsWith("nacos/");
+          if (card.key.startsWith("nacos/")) return false;
           const [facet, value] = sourceBadgeFilter.split(":", 2);
           return facet === "kind" ? card.sourceKind === value : card.sourceBadge === value;
         }),
-    [cards, sourceBadgeFilter],
+    [cards, sourceBadgeFilter, nacos?.available],
   );
   const sourceFilterActive = sourceBadgeFilter !== "all";
   const folderActionsReady = Boolean(
@@ -1245,7 +1253,9 @@ export function DiscoveryGrid({
           viewTitle={viewTitle} viewDescription={viewDescription} searchLabel={searchLabel}
           search={search} onSearchChange={onSearchChange} sort={sort} onSortChange={onSortChange}
           availableSources={availableSources} sourceBadgeFilter={sourceBadgeFilter} setSourceBadgeFilter={setSourceBadgeFilter}
-          onScan={onScan} scanPending={scanPending} onCreate={onCreate} onBrowseDiscover={onBrowseDiscover}
+          namespaceControl={sourceBadgeFilter === "nacos" && nacos?.available ? nacos.control : undefined}
+          onScan={sourceBadgeFilter === "nacos" && nacos?.available ? nacos.refresh : onScan}
+          scanPending={sourceBadgeFilter === "nacos" && nacos?.available ? nacos.loading : scanPending} onCreate={onCreate} onBrowseDiscover={onBrowseDiscover}
           onImport={onImport} onImportFromProject={onImportFromProject}
           onCreateFolder={!showFolderRail ? onCreateFolder : undefined}
           selectMode={selectMode} onToggleSelectMode={onToggleSelectMode}
@@ -1396,6 +1406,8 @@ export function DiscoveryGrid({
               </div>
             </>
           )}
+          {nacos?.status && ["all", "nacos"].includes(sourceBadgeFilter) &&
+            <div className="flex justify-center py-4 text-sm text-muted-foreground">{nacos.status}</div>}
         </div>
       </div>
     </div>
@@ -4578,9 +4590,12 @@ export function CompanySkills({ collectionView }: { collectionView?: "authored" 
   }, [catalogListQuery.data]);
 
   // --- Discovery grid derived data (PAP-10879) ---
+  const nacos = useNacosDiscovery(selectedCompanyId ?? "", Boolean(selectedCompanyId && isDiscovery &&
+    collectionView !== "authored" && effectiveDiscoveryTab === "discover" && (streamlinedUiEnabled || legacyDiscoveryTab === "all")), discoverySearch);
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
   const discoveryCards = useMemo(
-    () => buildDiscoveryCards(installedSkills, catalogListQuery.data ?? []),
-    [installedSkills, catalogListQuery.data],
+    () => mergeNacosCards(buildDiscoveryCards(installedSkills, catalogListQuery.data ?? []), nacos.pages, nacos.label),
+    [installedSkills, catalogListQuery.data, nacos.pages, nacos.label],
   );
   const discoveryTabCards = useMemo(
     () => {
@@ -5137,7 +5152,9 @@ export function CompanySkills({ collectionView }: { collectionView?: "authored" 
   // Opening a card stays inside the new store and always lands on a regular full
   // page: installed skills go to their detail route; catalog/bundled/optional
   // skills open the standalone catalog page (no modal, no legacy split view).
+  const previewEntry = discoveryCards.find(card => card.key === previewKey)?.nacos;
   function openDiscoveryCard(card: DiscoveryCard) {
+    if (card.nacos) { setPreviewKey(card.key); return; }
     if (card.skillId) {
       navigate(collectionView === "authored" ? skillStudioRoute(card.skillId) : routeForSkillId(card.skillId));
       return;
@@ -5439,7 +5456,11 @@ export function CompanySkills({ collectionView }: { collectionView?: "authored" 
           </div>
         ) : null}
         {collectionView !== "authored" ? <ConnectedAppSkills companyId={selectedCompanyId} /> : null}
+        {selectedCompanyId && previewEntry && <NacosPreview key={selectedCompanyId + previewEntry.key} companyId={selectedCompanyId}
+          entry={previewEntry} installed={installedSkills.find(skill => skill.key === previewEntry.key)}
+          namespaceId={nacos.namespaceId} label={nacos.label} close={() => setPreviewKey(null)} />}
         <DiscoveryGrid
+          nacos={nacos}
           collectionView={collectionView}
           navigation={streamlinedUiEnabled ? <SkillsNavigationTabs activeView={collectionView ?? effectiveDiscoveryTab} /> : undefined}
           tab={effectiveDiscoveryTab}

@@ -60,6 +60,7 @@ import {
   listCatalogSkillsOrEmpty,
   readCatalogSkillFile,
 } from "../services/skills-catalog.js";
+import { nacosSkills, verifyNacosPreview } from "../services/nacos-skills.js";
 import { badRequest, conflict, forbidden, unauthorized, notFound, HttpError } from "../errors.js";
 import { assertAuthenticated, assertCompanyAccess, getActorInfo } from "./authz.js";
 import { getTelemetryClient } from "../telemetry.js";
@@ -1586,6 +1587,73 @@ export function companySkillRoutes(db: Db, options: { pluginWorkerManager?: Plug
       res.json(result);
     },
   );
+
+  const nacosPath = "/companies/:companyId/nacos-skills";
+  router.get(nacosPath + "/namespaces", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    const registry = nacosSkills(companyId);
+    if (!registry) return res.json({ configured: false });
+    await assertCanMutateCompanySkills(req, companyId, "skills.import", {
+      sourceType: "external_package", sourceLocator: registry.source,
+    });
+    res.json({ configured: true, ...await registry.namespaces() });
+  });
+
+  router.get(nacosPath, async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    const registry = nacosSkills(companyId, process.env, req.query.namespaceId);
+    if (!registry) return res.json({ configured: false });
+    await assertCanMutateCompanySkills(req, companyId, "skills.import", {
+      sourceType: "external_package", sourceLocator: registry.source,
+    });
+    res.json({ configured: true, ...await registry.list(String(req.query.q ?? ""), Number(req.query.page ?? 1)) });
+  });
+
+  for (const operation of ["preview", "install"]) {
+    router.post(nacosPath + "/" + operation, async (req, res) => {
+      const companyId = req.params.companyId as string;
+      assertCompanyAccess(req, companyId);
+      const registry = nacosSkills(companyId, process.env, req.body?.namespaceId);
+      if (!registry) throw notFound("Nacos is not configured");
+      const authorize = (database: Db) => assertCanMutateCompanySkills(req, companyId, "skills.import", {
+        sourceType: "external_package", sourceLocator: registry.source,
+      }, database);
+      await authorize(db);
+      const { name, version, sha256, expectedVersionId } = req.body ?? {};
+      if (typeof name !== "string" || typeof version !== "string") throw badRequest("Expected name and version");
+      const pack = await registry.download(name, version);
+      if (operation === "preview") {
+        const { contents: _files, ...preview } = pack;
+        return res.json(preview);
+      }
+      verifyNacosPreview(pack.sha256, sha256);
+      if (expectedVersionId !== null && typeof expectedVersionId !== "string") throw badRequest("Missing version check");
+      let committed: ActivityPublication | null = null;
+      const saved = await svc.installNacos(companyId, pack, expectedVersionId, {
+        validate: async tx => {
+          const database = tx as unknown as Db;
+          await authorize(database);
+          if (expectedVersionId) {
+            const current = await svc.getByKey(companyId, pack.key, database, { includeFolderPath: false });
+            if (!current) throw conflict("Skill changed");
+            await assertCanMutateCompanySkills(req, companyId, "skills.edit",
+              () => skillPolicyResource({ companyId, skillId: current.id }, database), database);
+          }
+        },
+        afterPublish: async (tx, skill) => {
+          committed = (await persistActivity(tx as unknown as Db, {
+            companyId, ...getActorInfo(req), action: "company.skills_imported",
+            entityType: "company_skill", entityId: skill.id,
+            details: { source: "nacos", namespaceId: pack.namespaceId, name, version, sha256 },
+          })).publication;
+        },
+      });
+      if (committed) publishCommittedActivity(committed);
+      res.json({ id: saved.id, currentVersionId: saved.currentVersionId });
+    });
+  }
 
   router.post(
     "/companies/:companyId/skills/import",

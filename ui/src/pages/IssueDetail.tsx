@@ -8821,11 +8821,15 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
                     issue.originKind !== ONBOARDING_FIRST_TASK_ORIGIN_KIND
                       ? {
                           description: issue.description ?? "",
+                          privateExpertViewer: issue.originKind === "employee_expert_task" &&
+                            issue.visibility === "private" && issue.responsibleUserId !== currentUserId,
                           author: issue.createdByAgentId ? "agent" : "human",
                           authorName: issue.createdByAgentId
                             ? (agentMap.get(issue.createdByAgentId)?.name ??
                               "Agent")
-                            : undefined,
+                            : issue.originKind === "employee_expert_task"
+                              ? (userProfileMap.get(issue.createdByUserId ?? issue.responsibleUserId ?? "")?.label ?? "Employee")
+                              : undefined,
                           agent: issue.createdByAgentId ? agentMap.get(issue.createdByAgentId) ?? { id: issue.createdByAgentId } : undefined,
                         agentIcon: issue.createdByAgentId
                             ? agentMap.get(issue.createdByAgentId)?.icon

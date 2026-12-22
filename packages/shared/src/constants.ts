@@ -426,6 +426,7 @@ export const ONBOARDING_WELCOME_CHOICE_KEY_PREFIX = "onboarding-welcome-choice:"
 
 export const ISSUE_ORIGIN_KINDS = [
   "manual",
+  "employee_expert_task",
   "routine_execution",
   "stale_active_run_evaluation",
   "harness_liveness_escalation",

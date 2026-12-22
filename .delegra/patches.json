@@ -1223,13 +1223,31 @@
         "909aa7ddc516601122a48bf006e4d38087b57654",
         "9ddca850f7ea41be31f25d9e1e4bf2da3b09cc4b",
         "bd25204556b34490ae8dfbff48666219eeb09e3e",
-        "79a18c017e67cbf76adafe02fa871ed3bba00327"
+        "79a18c017e67cbf76adafe02fa871ed3bba00327",
+        "9aa368c7cf57a943e69b551ade418206d6407c45",
+        "ae0f9cd7a8e78d75048da975c0de00a84c87cc50",
+        "9eca9f2f4dd90481798e29cea4097bf42f149ca3"
       ],
       "owner": "hrygo",
       "reviewBy": "2027-01-12",
       "verifiedAt": "2026-12-15",
       "retireWhen": "The accepted stable base supports employees dispatching and reconciling isolated private expert tasks with equivalent authorization, gateway revocation, and cleanup guarantees.",
-      "notes": "Refs hrygo/Delegra#116. Private expert dispatch, result reconciliation, Kubernetes environment binding, cancellation cleanup retries and gateway revocation. Scoped followups reuse the private task and record employee comments. Verified typed attachment UUID and deliverable-prefixed downloads, four turns and empty-session recall on K3s. Provider lifecycle tests passed. Windows file-sync and embedded PostgreSQL tests remain environment-limited."
+      "notes": "Refs hrygo/Delegra#116. Private expert dispatch, result reconciliation, Kubernetes environment binding, cancellation cleanup retries and gateway revocation. Scoped followups reuse the private task and record employee comments. Verified typed attachment UUID and deliverable-prefixed downloads, four turns and empty-session recall on K3s. Provider lifecycle tests passed. DSH IAM exchange now provisions viewer accounts with company agent invocation rights and binds private tasks to the local user ID. Organization mapping is configured per issuer. The admin task thread labels the employee request and skips restricted transcripts for non-owners. Employee dispatch tracks queue admission, waits for late runner results and suppresses native status and recovery wakes for private expert turns. Verified three users with two concurrent ephemeral sandboxes. Windows file-sync and embedded PostgreSQL tests remain environment-limited."
+    },
+    {
+      "id": "nacos-company-skills",
+      "kind": "fork-only",
+      "status": "active",
+      "commits": [
+        "bc3673d1dbc82a5fca21720c9d4debd60c856c1d",
+        "bb5d3a32ab52ddff20a4515a4e6a163fa7c9eba7",
+        "e219778f6277c3ad167fc677b4612808e1b9a4ca"
+      ],
+      "owner": "hrygo",
+      "reviewBy": "2027-01-18",
+      "verifiedAt": "2026-12-18",
+      "retireWhen": "Upstream supports equivalent company-scoped Nacos discovery, installation and version selection.",
+      "notes": "Nacos 3.x namespace selection, preview digest verification, managed snapshots and agent version selection. Tested discovery and ZIP preview against Nacos 3.3.1. Database and sandbox installation checks pending."
     },
     {
       "id": "remote-http-header-fixture-timing",
@@ -1268,7 +1286,8 @@
       "kind": "fork-only",
       "status": "active",
       "commits": [
-        "d752bb856985d56bb9f2e863d7307af831889755"
+        "d752bb856985d56bb9f2e863d7307af831889755",
+        "b5a4f4a71dd7cf9a76e70181a836f2916bff9128"
       ],
       "owner": "hrygo",
       "reviewBy": "2027-01-12",

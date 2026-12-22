@@ -97,6 +97,7 @@ export interface EmployeeCredentialContext {
   validUntil: string;
   activeOrgIds?: readonly string[];
   revoked?: boolean;
+  principalId?: string;
   auditAuthorized?: boolean;
 }
 
@@ -251,12 +252,12 @@ function toScopeEnvelope(cred: EmployeeCredentialContext): EmployeeScopeEnvelope
  */
 export function isPrivateTaskVisibleTo(
   task: Pick<EmployeeExpertTaskRecord, "visibility" | "orgId" | "issuer" | "responsibleUserId">,
-  viewer: Pick<EmployeeCredentialContext, "orgId" | "issuer" | "subject" | "auditAuthorized">,
+  viewer: Pick<EmployeeCredentialContext, "orgId" | "issuer" | "subject" | "principalId" | "auditAuthorized">,
   auditSubjects?: ReadonlySet<string>,
 ): boolean {
   if (task.orgId !== viewer.orgId) return false;
   if (task.visibility !== "private") return true;
-  if (task.issuer === viewer.issuer && task.responsibleUserId === viewer.subject) return true;
+  if (task.issuer === viewer.issuer && task.responsibleUserId === (viewer.principalId ?? viewer.subject)) return true;
   if (viewer.auditAuthorized === true) return true;
   if (auditSubjects && auditSubjects.has(viewer.subject)) return true;
   return false;
@@ -266,7 +267,7 @@ export function filterVisibleEmployeeTasks<
   T extends Pick<EmployeeExpertTaskRecord, "visibility" | "orgId" | "issuer" | "responsibleUserId">,
 >(
   tasks: readonly T[],
-  viewer: Pick<EmployeeCredentialContext, "orgId" | "issuer" | "subject" | "auditAuthorized">,
+  viewer: Pick<EmployeeCredentialContext, "orgId" | "issuer" | "subject" | "principalId" | "auditAuthorized">,
   auditSubjects?: ReadonlySet<string>,
 ): T[] {
   return tasks.filter((task) => isPrivateTaskVisibleTo(task, viewer, auditSubjects));
@@ -700,7 +701,7 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
         const previous = id ? await store.findTaskById(id) : null;
         if (!previous || previous.visibility !== "private" || previous.originClient !== "dsh"
           || previous.orgId !== cred.orgId || previous.instanceId !== cred.instanceId
-          || previous.issuer !== cred.issuer || previous.responsibleUserId !== cred.subject
+          || previous.issuer !== cred.issuer || previous.responsibleUserId !== (cred.principalId ?? cred.subject)
           || previous.originSessionRef !== session || previous.expertId !== cleanExpertId
           || previous.delegationScope !== cleanScope) {
           throw new EmployeeExpertsError("EXPERT_CALL_FORBIDDEN", "Expert conversation reference is unavailable.");
@@ -734,7 +735,7 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
       orgId: cred.orgId,
       instanceId: cred.instanceId,
       issuer: cred.issuer,
-      responsibleUserId: cred.subject,
+      responsibleUserId: cred.principalId ?? cred.subject,
       visibility: "private",
       originClient: "dsh",
       originSessionRef: isNonEmptyString(input.originSessionRef) ? input.originSessionRef.trim() : null,
@@ -986,7 +987,7 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
       );
     }
     const task = await requireVisibleTask(input.taskId, cred);
-    if (task.responsibleUserId !== cred.subject || task.issuer !== cred.issuer) {
+    if (task.responsibleUserId !== (cred.principalId ?? cred.subject) || task.issuer !== cred.issuer) {
       throw new EmployeeExpertsError("EXPERT_TASK_NOT_FOUND", "Task does not exist or is not accessible.");
     }
 
@@ -1151,7 +1152,7 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
       throw new EmployeeExpertsError("EXPERT_REQUEST_INVALID", "taskId is required.");
     }
     const task = await requireVisibleTask(input.taskId, cred);
-    if (task.responsibleUserId !== cred.subject || task.issuer !== cred.issuer) {
+    if (task.responsibleUserId !== (cred.principalId ?? cred.subject) || task.issuer !== cred.issuer) {
       throw new EmployeeExpertsError("EXPERT_TASK_NOT_FOUND", "Task does not exist or is not accessible.");
     }
     const updated = await store.cancelTask({

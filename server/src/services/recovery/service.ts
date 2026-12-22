@@ -5010,6 +5010,8 @@ export function recoveryService(
 
     for (const issue of candidates) {
       if (handledIssueIds.has(issue.id)) continue;
+      // Employee turns require an isolation binding issued by employee dispatch.
+      if (issue.originKind === "employee_expert_task") { result.skipped += 1; continue; }
       if (issue.originKind === "chat_channel") {
         if (opts?.skipExternalConversationSettlement) {
 
