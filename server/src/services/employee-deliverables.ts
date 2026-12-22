@@ -10,8 +10,8 @@ export function createEmployeeDeliverables(db: Db, storage: StorageService) {
     if (!Array.isArray(refs) || !runId) return [];
     const ids = refs.flatMap(item => {
       if (typeof item?.ref !== "string") return [];
-      // A typed attachment can carry the receipt ID without the deliverable prefix.
-      const match = /^(deliverable:)?([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.exec(item.ref);
+      // Only typed attachments can omit the receipt prefix.
+      const match = /^(deliverable:|attachment:)?([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.exec(item.ref);
       if (!match || (!match[1] && item.kind !== "attachment")) return [];
       return [match[2]!.toLowerCase()];
     }).slice(0, 50);

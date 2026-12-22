@@ -17,8 +17,12 @@ function fixture() {
   return { read, select, getObject, bytes };
 }
 
-it.each([{ kind: "attachment", ref: id }, { kind: "file", ref: "deliverable:" + id }])(
-  "lists and downloads the declared file for $kind", async artifact => {
+it.each([
+  { kind: "attachment", ref: id },
+  { kind: "file", ref: "deliverable:" + id },
+  { kind: "file", ref: "attachment:" + id },
+])(
+  "lists and downloads the declared file for $kind ($ref)", async artifact => {
     const { read, getObject, bytes } = fixture();
     const result = { artifacts: [artifact] };
     expect(await read("org", "run", result)).toMatchObject([{ id, label: "answer.txt", byteSize: 6, downloadable: true }]);
@@ -31,6 +35,8 @@ it("rejects unrelated IDs, text references and undeclared downloads before query
   const { read, select } = fixture();
   const unrelated = { summary: id, evidence: [{ ref: id }], artifacts: [{ ref: id }, { kind: "file", ref: id }] };
   expect(await read("org", "run", unrelated)).toEqual([]);
+  expect(await read("org", "run", { evidence: [{ ref: "attachment:" + id }] })).toEqual([]);
+  expect(await read("org", "run", { artifacts: [{ ref: "attachment:" + id + "/extra" }] })).toEqual([]);
   expect(await read("org", "run", { artifacts: [{ kind: "attachment", ref: id }] }, "other")).toEqual([]);
   expect(select).not.toHaveBeenCalled();
 });
