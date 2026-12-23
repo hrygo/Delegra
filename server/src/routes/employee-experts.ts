@@ -67,6 +67,9 @@ export function employeeExpertsRoutes(options: EmployeeExpertsRoutesOptions) {
         }
         const body = (req.body ?? {}) as Record<string, unknown>;
         const result = await tokenExchange.exchangeToken({
+          issuer: typeof body.issuer === "string" ? body.issuer : undefined,
+          workNo: typeof body.workNo === "string" ? body.workNo : undefined,
+          name: typeof body.name === "string" ? body.name : undefined,
           grant_type: typeof body.grant_type === "string" ? body.grant_type : undefined,
           subject_token: typeof body.subject_token === "string" ? body.subject_token : undefined,
           subject_token_type:

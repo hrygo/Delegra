@@ -1,3 +1,4 @@
+import { verifyEmployeeProfile, type UserInfoConfig } from "./employee-userinfo.js";
 import {
   createHmac,
   createPublicKey,
@@ -38,6 +39,9 @@ export interface EmployeeMembershipResolution {
 }
 
 export interface EmployeeTokenExchangeRequest {
+  issuer?: string;
+  workNo?: string;
+  name?: string;
   grant_type?: string;
   subject_token?: string;
   subject_token_type?: string;
@@ -57,9 +61,11 @@ export interface EmployeeTokenExchangeResponse {
 }
 
 export interface EmployeeTokenExchangeOptions {
+  userInfo?: UserInfoConfig;
   instanceId?: string;
   signingSecret?: string;
   allowedIssuers?: readonly string[];
+  workNoClaim?: string;
   expectedIamAudience?: string | readonly string[];
   expectedTargetAudience?: string;
   expectedResourceRoot?: string;
@@ -314,7 +320,7 @@ export function createEmployeeTokenExchangeService(options: EmployeeTokenExchang
   );
 
   function isConfigured(): boolean {
-    return Boolean(signingSecret && allowedIssuers.size > 0 && options.resolveJwks);
+    return Boolean(signingSecret && allowedIssuers.size > 0 && (options.resolveJwks || options.userInfo));
   }
 
   async function verifyIamSubjectToken(subjectToken: string): Promise<{
@@ -351,7 +357,7 @@ export function createEmployeeTokenExchangeService(options: EmployeeTokenExchang
       throw new EmployeeExpertsError("EXPERT_AUTH_INVALID", "IAM token audience is invalid.");
     }
 
-    const subject = isNonEmptyString(parsed.claims.sub) ? parsed.claims.sub.trim() : "";
+    const subject = (isNonEmptyString(parsed.claims.sub) ? parsed.claims.sub.trim() : "");
     if (!subject) {
       throw new EmployeeExpertsError("EXPERT_AUTH_INVALID", "IAM token subject is missing.");
     }
@@ -399,12 +405,27 @@ export function createEmployeeTokenExchangeService(options: EmployeeTokenExchang
         ? parsed.claims.company_id.trim()
         : undefined;
 
-    return { issuer, subject, exp, jti, claimOrgId, profile: verifiedEmployeeProfile(parsed.claims) };
+    return { issuer, subject, exp, jti, claimOrgId, profile: verifiedEmployeeProfile(parsed.claims, options.workNoClaim) };
   }
 
   async function exchangeToken(
     input: EmployeeTokenExchangeRequest,
   ): Promise<EmployeeTokenExchangeResponse> {
+    if (input.grant_type === "employee_profile") {
+      const cfg = options.userInfo;
+      if (!cfg || !signingSecret || !allowedIssuers.has(cfg.issuer)) {
+        throw new EmployeeExpertsError("EXPERT_AUTH_INVALID", "Employee UserInfo is not configured.");
+      }
+      const profile = await verifyEmployeeProfile(cfg, input);
+      if (await options.isPrincipalRevoked?.({ issuer: cfg.issuer, subject: profile.workNo })) {
+        throw new EmployeeExpertsError("EXPERT_AUTH_REVOKED", "Employee access revoked.");
+      }
+      // Only the server selects the company, resource and permissions for this grant.
+      return issue({ org_id: cfg.orgId }, expectedResourceRoot, {
+        issuer: cfg.issuer, subject: profile.workNo, claimOrgId: cfg.orgId,
+        profile: { ...profile, email: undefined }, exp: Math.floor(now() / 1000) + maxTtlSeconds,
+      });
+    }
     if (input.grant_type !== TOKEN_EXCHANGE_GRANT_TYPE) {
       throw new EmployeeExpertsError(
         "EXPERT_REQUEST_INVALID",
@@ -436,7 +457,11 @@ export function createEmployeeTokenExchangeService(options: EmployeeTokenExchang
       throw new EmployeeExpertsError("EXPERT_SCOPE_MISMATCH", "Requested resource does not match the employee API root.");
     }
 
-    const iam = await verifyIamSubjectToken(input.subject_token);
+    return issue(input, requestedResource, await verifyIamSubjectToken(input.subject_token));
+  }
+
+  async function issue(input: EmployeeTokenExchangeRequest, requestedResource: string,
+    iam: Awaited<ReturnType<typeof verifyIamSubjectToken>>): Promise<EmployeeTokenExchangeResponse> {
 
     const requestedOrgId =
       (isNonEmptyString(input.org_id) ? input.org_id.trim() : null) ??
@@ -644,6 +669,13 @@ export function createProductionEmployeeTokenExchangeService(
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
+  const workNoClaim = env.DELEGRA_IAM_WORK_NO_CLAIM?.trim();
+  const provisionIssuer = env.DELEGRA_IAM_PROVISION_ISSUER?.trim();
+  const provisionOrg = env.DELEGRA_IAM_PROVISION_ORG_ID?.trim();
+  // Never fall back to legacy subject-only membership lookup for an incomplete pilot.
+  const pilotReady = !workNoClaim || (
+    provisionIssuer && allowedIssuers.includes(provisionIssuer) && provisionOrg && expectedIamAudience.length > 0
+  );
   const signingSecret =
     env.DELEGRA_EMPLOYEE_TOKEN_SECRET?.trim() ||
     env.PAPERCLIP_AGENT_JWT_SECRET?.trim() ||
@@ -656,19 +688,32 @@ export function createProductionEmployeeTokenExchangeService(
       .filter(Boolean),
   );
 
-  return createEmployeeTokenExchangeService({
+  const endpoint = env.DELEGRA_IAM_USERINFO_URL?.trim();
+  const discovery = env.DELEGRA_IAM_DISCOVERY_URL?.trim();
+  const timeout = Number(env.DELEGRA_IAM_USERINFO_TIMEOUT_MS ?? 5000);
+  const useUserInfo = Boolean(endpoint || discovery);
+  const standard = createEmployeeTokenExchangeService({
+    userInfo: useUserInfo && provisionIssuer && provisionOrg && allowedIssuers.includes(provisionIssuer)
+      ? { issuer: provisionIssuer, orgId: provisionOrg, endpoint, discovery,
+          workNoClaim: workNoClaim || "employeeNumber",
+          nameClaim: env.DELEGRA_IAM_USERINFO_NAME_CLAIM?.trim() || "displayName",
+          timeoutMs: Number.isInteger(timeout) && timeout > 0 && timeout <= 60000 ? timeout : 5000 }
+      : undefined,
     instanceId,
     signingSecret,
     allowedIssuers,
+    workNoClaim,
     expectedIamAudience: expectedIamAudience.length > 0 ? expectedIamAudience : undefined,
     expectedTargetAudience: env.DELEGRA_EMPLOYEE_TOKEN_AUDIENCE?.trim() || instanceId,
     expectedResourceRoot: env.DELEGRA_EMPLOYEE_TOKEN_RESOURCE?.trim() || "/api/v1/employee",
-    resolveJwks: createEnvJwksResolver(env),
+    resolveJwks: !useUserInfo && pilotReady ? createEnvJwksResolver(env) : undefined,
     resolveEmployeeMembership: createDbEmployeeMembershipResolver(db,
-      env.DELEGRA_IAM_PROVISION_ISSUER?.trim() && env.DELEGRA_IAM_PROVISION_ORG_ID?.trim()
-        ? { issuer: env.DELEGRA_IAM_PROVISION_ISSUER.trim(), orgId: env.DELEGRA_IAM_PROVISION_ORG_ID.trim() }
+      provisionIssuer && provisionOrg
+        ? { issuer: provisionIssuer, orgId: provisionOrg, requireWorkNo: useUserInfo || Boolean(workNoClaim), userInfo: useUserInfo }
         : undefined),
     isPrincipalRevoked: ({ issuer, subject }) =>
       revokedSubjects.has(subject) || revokedSubjects.has(`${issuer}|${subject}`),
   });
+
+  return standard;
 }

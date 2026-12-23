@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { authAccounts, companies, companyMemberships, principalPermissionGrants, type Db } from "@paperclipai/db";
+import { authUsers, authAccounts, companies, companyMemberships, principalPermissionGrants, type Db } from "@paperclipai/db";
 import { createMembershipResolver, verifiedEmployeeProfile } from "./employee-provisioning.js";
 
 it("accepts only verified, valid email claims and trims display names", () => {
@@ -14,7 +14,7 @@ const org = "11111111-1111-4111-8111-111111111111";
 const issuer = "https://iam.corp.example";
 const config = { issuer, orgId: org };
 
-it("grants invocation only in the enrollment company and respects subsequent revocation", async () => {
+function fixture() {
   const records = new Map<unknown, Record<string, unknown>[]>();
   records.set(companies, [{ id: org }]);
   const db = {
@@ -28,7 +28,34 @@ it("grants invocation only in the enrollment company and respects subsequent rev
       records.set(table, [...(records.get(table) ?? []), row]);
     } }),
   };
-  const resolve = createMembershipResolver(db as unknown as Db, config);
+  return { records, db: db as unknown as Db };
+}
+
+it("enrolls only a valid signed work number and never links by placeholder email", async () => {
+  const { db, records } = fixture();
+  const resolve = createMembershipResolver(db, { ...config, requireWorkNo: true });
+  const request = { issuer, subject: "opaque", requestedOrgId: org, exchange: true };
+  const claims = { sub: "opaque", displayName: "李明", employeeNumber: "00123", department: "ignored" };
+  expect(verifiedEmployeeProfile(claims).workNo).toBeUndefined();
+  expect(verifiedEmployeeProfile(claims, "department").workNo).toBeUndefined();
+  expect(verifiedEmployeeProfile(claims, "sub").workNo).toBe("opaque");
+  for (const workNo of [undefined, "", "a@b", "foo\n", "x".repeat(65)]) {
+    await resolve({ ...request, profile: { workNo } });
+  }
+  expect(records.has(authUsers)).toBe(false);
+  const profile = verifiedEmployeeProfile(claims, "employeeNumber");
+  records.set(authUsers, [{ id: "other", email: "00123@delegra.com" }]);
+  await resolve({ ...request, profile });
+  expect(records.has(authAccounts)).toBe(false);
+  records.delete(authUsers);
+  await resolve({ ...request, profile });
+  expect(records.get(authUsers)).toMatchObject([{ name: "李明", email: "00123@delegra.com", emailVerified: false }]);
+  expect(records.get(authAccounts)).toMatchObject([{ issuer, accountId: "opaque" }]);
+});
+
+it("grants invocation only in the enrollment company and respects subsequent revocation", async () => {
+  const { db, records } = fixture();
+  const resolve = createMembershipResolver(db, config);
   const request = { issuer, subject: "sample-user", requestedOrgId: org, exchange: true };
   await resolve({ ...request, requestedOrgId: "other" });
   expect(records.has(principalPermissionGrants)).toBe(false);

@@ -2,20 +2,22 @@ import { createHash, randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { authAccounts, authUsers, companies, companyMemberships, principalPermissionGrants, type Db } from "@paperclipai/db";
 
-type ProvisioningConfig = { issuer: string; orgId: string };
+type ProvisioningConfig = { issuer: string; orgId: string; requireWorkNo?: boolean; userInfo?: boolean };
 type RequestScope = {
-  profile?: { name?: string; email?: string };
+  profile?: { name?: string; email?: string; workNo?: string };
   issuer: string;
   requestedOrgId?: string;
   claimOrgId?: string;
   exchange?: boolean;
 };
 
-export function verifiedEmployeeProfile(claims: Record<string, unknown>) {
-  const name = typeof claims.name === "string" ? claims.name.trim() : "";
+export function verifiedEmployeeProfile(claims: Record<string, unknown>, workNoClaim?: string) {
+  const name = [claims.name, claims.displayName].find(v => typeof v === "string" && v.trim());
   const email = typeof claims.email === "string" ? claims.email.trim().toLowerCase() : "";
   return {
-    name: name && name.length <= 128 && !/\p{Cc}/u.test(name) ? name : undefined,
+    name: typeof name === "string" && name.length <= 128 && !/\p{Cc}/u.test(name) ? name.trim() : undefined,
+    workNo: workNoClaim && ["workNo", "work_no", "employeeNumber", "sub"].includes(workNoClaim)
+      && typeof claims[workNoClaim] === "string" ? claims[workNoClaim] : undefined,
     email: claims.email_verified === true && email.length <= 254 && /^[^\s@\p{Cc}]+@[^\s@\p{Cc}]+\.[^\s@\p{Cc}]+$/u.test(email)
       ? email : undefined,
   };
@@ -51,24 +53,34 @@ export function createMembershipResolver(db: Db, config?: ProvisioningConfig) {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${digest}, 0))`);
       const rows = await lookup(tx);
       // An existing binding may have been removed from the company. Never re-enroll it.
-      if (rows.length) return rows;
+      if (rows.length) {
+        if (config?.userInfo && rows.length === 1 && input.profile?.name) {
+          await tx.update(authUsers).set({ name: input.profile.name, updatedAt: new Date() })
+            .where(and(eq(authUsers.id, rows[0]!.userId), sql`${authUsers.name} <> ${input.profile.name}`));
+        }
+        return rows;
+      }
       const [company] = await tx.select({ id: companies.id }).from(companies)
         .where(and(eq(companies.id, target), eq(companies.status, "active"))).limit(1);
       if (!company) return [];
       const now = new Date();
       const userId = randomUUID();
-      const email = input.profile?.email;
-      if (email) {
-        // An email address must never link a new IAM subject to an existing user.
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${email}, 1))`);
-        const [existing] = await tx.select({ id: authUsers.id }).from(authUsers)
-          .where(sql`lower(${authUsers.email}) = ${email}`).limit(1);
-        if (existing) return [];
+      const workNo = config?.requireWorkNo ? input.profile?.workNo : undefined;
+      // Only a verified IAM response may supply the employee number.
+      if (config?.requireWorkNo && (typeof workNo !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(workNo))) return [];
+      const verifiedEmail = input.profile?.email;
+      let email = verifiedEmail ?? (workNo ? workNo.toLowerCase() + "@delegra.com" : digest + "@dsh.invalid");
+      // An email address must never link a new IAM subject to an existing user.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${email}, 1))`);
+      const [existing] = await tx.select({ id: authUsers.id }).from(authUsers)
+        .where(sql`lower(${authUsers.email}) = ${email}`).limit(1);
+      if (existing) {
+        if (!config?.userInfo) return [];
+        email = digest + "@dsh.invalid";
       }
       await tx.insert(authUsers).values({
-        id: userId, name: input.profile?.name ?? input.subject,
-        email: email ?? digest + "@dsh.invalid",
-        emailVerified: Boolean(email), createdAt: now, updatedAt: now,
+        id: userId, name: input.profile?.name ?? workNo ?? input.subject,
+        email, emailVerified: Boolean(verifiedEmail), createdAt: now, updatedAt: now,
       });
       await tx.insert(authAccounts).values({
         id: randomUUID(), userId, issuer: input.issuer, accountId: input.subject,
