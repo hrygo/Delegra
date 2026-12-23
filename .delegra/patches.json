@@ -1227,13 +1227,14 @@
         "9aa368c7cf57a943e69b551ade418206d6407c45",
         "ae0f9cd7a8e78d75048da975c0de00a84c87cc50",
         "9eca9f2f4dd90481798e29cea4097bf42f149ca3",
-        "86d4d0c00df55d69911308f1ef62b5cb8a2c76a0"
+        "86d4d0c00df55d69911308f1ef62b5cb8a2c76a0",
+        "f3683b0964a6eff63123a70830aa0bc9993d98a1"
       ],
       "owner": "hrygo",
       "reviewBy": "2027-01-12",
-      "verifiedAt": "2026-12-22",
+      "verifiedAt": "2026-12-23",
       "retireWhen": "The accepted stable base supports employees dispatching and reconciling isolated private expert tasks with equivalent authorization, gateway revocation, and cleanup guarantees.",
-      "notes": "Refs hrygo/Delegra#116. Private expert dispatch, result reconciliation, Kubernetes environment binding, cancellation cleanup retries and gateway revocation. Scoped followups reuse the private task and record employee comments. Verified typed attachment UUID and deliverable-prefixed downloads, four turns and empty-session recall on K3s. Provider lifecycle tests passed. DSH IAM exchange now provisions viewer accounts with company agent invocation rights and binds private tasks to the local user ID. Organization mapping is configured per issuer. The admin task thread labels the employee request and skips restricted transcripts for non-owners. Employee dispatch tracks queue admission, waits for late runner results and suppresses native status and recovery wakes for private expert turns. Verified three users with two concurrent ephemeral sandboxes. Windows file-sync and embedded PostgreSQL tests remain environment-limited. Employee deliverables accept attachment-prefixed artifact references and retain company, run and declared-file checks. Four focused tests passed."
+      "notes": "Refs hrygo/Delegra#116. Private expert dispatch, result reconciliation, Kubernetes environment binding, cancellation cleanup retries and gateway revocation. Scoped followups reuse the private task and record employee comments. Verified typed attachment UUID and deliverable-prefixed downloads, four turns and empty-session recall on K3s. Provider lifecycle tests passed. DSH IAM exchange now provisions viewer accounts with company agent invocation rights and binds private tasks to the local user ID. Organization mapping is configured per issuer. The admin task thread labels the employee request and skips restricted transcripts for non-owners. Employee dispatch tracks queue admission, waits for late runner results and suppresses native status and recovery wakes for private expert turns. Verified three users with two concurrent ephemeral sandboxes. Windows file-sync and embedded PostgreSQL tests remain environment-limited. Employee deliverables accept attachment-prefixed artifact references and retain company, run and declared-file checks. Four focused tests passed. OIDC UserInfo checks employee numbers and names before provisioning. Verified opaque-token exchange with mock IAM and the K3s directory."
     },
     {
       "id": "nacos-company-skills",
