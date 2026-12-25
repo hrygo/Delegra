@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import {
   aiProviderRoutingSchema,
   aiRoutingHarness,
@@ -9,31 +9,26 @@ import {
 import { managedProviderRouting } from "../services/ai-provider-routing.js";
 
 describe("provider routing", () => {
-  it("restricts remote HTTP to deployment-approved chat bases and preserves namespaced OpenCode models", () => {
+  it.each(["chat", "responses", "messages"])("accepts HTTP and HTTPS custom %s gateways", protocol => {
+    for (const baseUrl of ["http://model.intranet:8080/v1", "http://192.0.2.12/api/v1", "https://gateway.example/v2"]) {
+      expect(aiProviderRoutingSchema.parse({kind:"gateway",protocol,baseUrl}).baseUrl).toBe(baseUrl);
+    }
+  });
+  it("preserves namespaced OpenCode models and rejects invalid routes", () => {
     const baseUrl = "http://192.0.2.11/api/v1";
     const route = { kind: "gateway", protocol: "chat", baseUrl };
-    try {
-      vi.stubEnv("DELEGRA_HTTP_CHAT_BASE_URLS", "");
-      expect(aiProviderRoutingSchema.safeParse(route).success).toBe(false);
-      vi.stubEnv("DELEGRA_HTTP_CHAT_BASE_URLS", "invalid, " + baseUrl + "/");
-      const routing = aiProviderRoutingSchema.parse(route);
-      for (const change of [
-        { protocol: "responses" }, { kind: "local" },
-        { baseUrl: baseUrl + "/other" }, { baseUrl: baseUrl + "?key=x" },
-        { baseUrl: "http://192.0.2.12/api/v1" }, { baseUrl: "http://192.0.2.11:81/api/v1" },
-      ]) expect(aiProviderRoutingSchema.safeParse({ ...route, ...change }).success).toBe(false);
-      const harness = aiRoutingHarness("paperclip_runner", "opencode");
-      const model = aiRoutingModel(routing, harness, "openai/deepseek-v4-flash");
-      expect(model).toBe("paperclip/openai/deepseek-v4-flash");
-      const { env } = managedProviderRouting(routing, harness, "fixture", model);
-      expect(env.PAPERCLIP_AI_PROVIDER_URL).toBe(baseUrl);
-      expect(env.PAPERCLIP_AI_PROVIDER_KEY).toBe("fixture");
-      const provider = JSON.parse(env.OPENCODE_CONFIG_CONTENT).provider.paperclip;
-      expect(Object.keys(provider.models)).toEqual(["openai/deepseek-v4-flash"]);
-      expect(provider.options.baseURL).toBe(baseUrl);
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    const routing = aiProviderRoutingSchema.parse(route);
+    for (const change of [{kind:"local"}, {baseUrl:baseUrl+"?key=x"}, {baseUrl:"http://user:pw@model/"}])
+      expect(aiProviderRoutingSchema.safeParse({...route,...change}).success).toBe(false);
+    const harness = aiRoutingHarness("paperclip_runner", "opencode");
+    const model = aiRoutingModel(routing, harness, "openai/deepseek-v4-flash");
+    expect(model).toBe("paperclip/openai/deepseek-v4-flash");
+    const { env } = managedProviderRouting(routing, harness, "fixture", model);
+    expect(env.PAPERCLIP_AI_PROVIDER_URL).toBe(baseUrl);
+    expect(env.PAPERCLIP_AI_PROVIDER_KEY).toBe("fixture");
+    const provider = JSON.parse(env.OPENCODE_CONFIG_CONTENT).provider.paperclip;
+    expect(Object.keys(provider.models)).toEqual(["openai/deepseek-v4-flash"]);
+    expect(provider.options.baseURL).toBe(baseUrl);
   });
   it("routes managed OpenRouter accounts to direct and native Pi without OpenCode configuration", () => {
     const routing = aiProviderRoutingSchema.parse({ kind: "openrouter", protocol: "chat" });

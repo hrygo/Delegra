@@ -31,6 +31,8 @@ import { TailscaleSshMachine } from "@/components/TailscaleSshMachine";
 import { useTailscaleConnections } from "@/hooks/useTailscaleConnections";
 import { agentsApi } from "@/api/agents";
 import { ApiError } from "@/api/client";
+import { ExpertSandboxFields, useCluster } from "@/components/ExpertSandbox";
+import { expertSandboxErrors, newOpenCodeSandbox, usesExpertSandbox } from "@paperclipai/shared";
 import { describeError } from "@/api/errors";
 import { instanceSettingsApi } from "@/api/instanceSettings";
 import { secretsApi } from "@/api/secrets";
@@ -1342,6 +1344,7 @@ export function CompanyEnvironments({ mode = "list" }: CompanyEnvironmentsProps)
   const queryClient = useQueryClient();
   const isEnvironmentFormPage = mode === "create" || mode === "edit";
   const editingEnvironmentId = mode === "edit" ? routeEnvironmentId ?? null : null;
+  const originalEnvironment = useRef<Environment | null>(null);
   const [environmentForm, setEnvironmentForm] = useState<EnvironmentFormState>(createEmptyEnvironmentForm);
   const hasConnectedTailnet = tailscaleConnections.data?.some(connection => connection.status === "connected") ?? false;
   const environmentVariablesEditorRef = useRef<EnvironmentVariablesEditorHandle | null>(null);
@@ -1509,12 +1512,35 @@ export function CompanyEnvironments({ mode = "list" }: CompanyEnvironmentsProps)
     mutationFn: async (form: EnvironmentFormState) => {
       const body = buildEnvironmentPayload(form);
 
+      const verifySaved = async (id:string) => {
+        if (!selectedCompanyId || form.driver !== "sandbox" || form.sandboxProvider !== "kubernetes") return;
+        const saved = (await environmentsApi.list(selectedCompanyId)).find(e=>e.id===id);
+        const changed = ["image","adapters","imageAllowList","reuseLease","egressAllowCidrs","egressMode","nodeArch","defaultResources","workspaceStorageClassName","workspaceSizeLimit","runnerLifecycleMode","namespacePrefix","companySlug","inCluster","sandboxApiVersion","backend"].filter(key=>{
+          const value=form.sandboxConfig[key];
+          if (value === "" && (key === "workspaceStorageClassName" || key === "workspaceSizeLimit")) {
+            return Boolean(saved?.config?.[key]);
+          }
+          return value!==undefined && value!=="" && stableJsonStringify(saved?.config?.[key])!==stableJsonStringify(value);
+        });
+        if(!saved || changed.length) throw new Error("配置已提交，请刷新核对 "+changed.join(", "));
+      };
       if (editingEnvironmentId) {
-        return await environmentsApi.update(editingEnvironmentId, body, selectedCompanyId);
+        const original = originalEnvironment.current;
+        const guarded = form.driver === "sandbox" && form.sandboxProvider === "kubernetes";
+        const updated = await environmentsApi.update(editingEnvironmentId, {
+          ...body,
+          ...(guarded && original?.id === editingEnvironmentId && original.updatedAt
+            ? { expectedUpdatedAt: new Date(original.updatedAt).toISOString() } : {}),
+        }, selectedCompanyId);
+        await verifySaved(updated.id);
+        return updated;
       }
 
       if (!selectedCompanyId) throw new Error("Select a company to create environments");
-      return await environmentsApi.create(selectedCompanyId!, body);
+      const created = await environmentsApi.create(selectedCompanyId!, body);
+      drafts.current.clear();
+      await verifySaved(created.id);
+      return created;
     },
     onSuccess: async (environment) => {
       const wasEditing = editingEnvironmentId !== null;
@@ -1748,6 +1774,7 @@ export function CompanyEnvironments({ mode = "list" }: CompanyEnvironmentsProps)
     if (!environment) return;
 
     const nextForm = createEnvironmentFormFromEnvironment(environment);
+    originalEnvironment.current = environment;
     setEnvironmentForm(nextForm);
     setEnvironmentFormBaselineKey(environmentFormKey(nextForm));
     setEnvironmentVariablesDirty(false);
@@ -1864,7 +1891,18 @@ export function CompanyEnvironments({ mode = "list" }: CompanyEnvironmentsProps)
   const selectedSandboxProvider = pluginSandboxProviders.find(
     (provider) => provider.provider === environmentForm.sandboxProvider,
   ) ?? null;
-  const selectedSandboxSchema = selectedSandboxProvider?.configSchema ?? null;
+  const isKube = environmentForm.driver === "sandbox" && environmentForm.sandboxProvider === "kubernetes";
+  const showExpertFields = isKube;
+  const deployment = useCluster(selectedCompanyId ?? "", {});
+  const drafts = useRef(new Map<string, Record<string,unknown>>());
+  useEffect(() => {
+    drafts.current.clear();
+  }, [selectedCompanyId, editingEnvironmentId, mode]);
+  const rawSchema = selectedSandboxProvider?.configSchema ?? null;
+  const selectedSandboxSchema = showExpertFields && rawSchema ? {
+    ...rawSchema,
+    properties: Object.fromEntries(Object.entries(rawSchema.properties ?? {}).filter(([key]) => !["workspaceStorageClassName", "adapterType","backend","inCluster","companySlug","namespacePrefix","imageAllowList","egressAllowCidrs","egressMode"].includes(key))),
+  } : rawSchema;
   const sandboxConfigErrors =
     environmentForm.driver === "sandbox" && selectedSandboxSchema
       ? validateJsonSchemaForm(selectedSandboxSchema as any, environmentForm.sandboxConfig)
@@ -1888,6 +1926,8 @@ export function CompanyEnvironments({ mode = "list" }: CompanyEnvironmentsProps)
   }, [discoveredPluginSandboxProviders, environmentForm.driver, environmentForm.sandboxProvider]);
 
   const environmentFormValid =
+    (!showExpertFields || !usesExpertSandbox(environmentForm.sandboxConfig) ||
+      expertSandboxErrors(environmentForm.sandboxConfig).length === 0) &&
     environmentForm.name.trim().length > 0 &&
     (environmentForm.driver !== "ssh" ||
       (
@@ -2504,6 +2544,26 @@ export function CompanyEnvironments({ mode = "list" }: CompanyEnvironmentsProps)
                       {selectedSandboxProvider.description}
                     </div>
                   ) : null}
+                  {isKube && (
+                    <label className="block text-sm">环境默认框架
+                      <select className="mt-1 block w-full rounded-md border bg-background p-2" value={String(environmentForm.sandboxConfig.adapterType || "claude_local")}
+                        onChange={e => {
+                          const adapterType = e.target.value;
+                          const prefix = selectedCompanyId + ":" + (editingEnvironmentId ?? "new") + ":";
+                          drafts.current.set(prefix + String(environmentForm.sandboxConfig.adapterType || "claude_local"), environmentForm.sandboxConfig);
+                          const next = drafts.current.get(prefix+adapterType) ?? (adapterType==="opencode_local"
+                            ? newOpenCodeSandbox(deployment.data?.defaults) : {adapterType});
+                          setEnvironmentForm(current => ({ ...current, sandboxConfig: next }));
+                        }}>
+                        <option value="opencode_local" disabled={deployment.isLoading}>OpenCode · Paperclip Runner</option>
+                        {["claude_local","codex_local","gemini_local","cursor_local","pi_local"].map(k=><option key={k}>{k}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  {showExpertFields && selectedCompanyId && (
+                    <ExpertSandboxFields key={[selectedCompanyId,editingEnvironmentId,environmentForm.sandboxConfig.adapterType].join(":")} config={environmentForm.sandboxConfig} company={selectedCompanyId}
+                      onChange={values => setEnvironmentForm(current => ({ ...current, sandboxConfig: values }))} />
+                  )}
                   {selectedSandboxSchema ? (
                     <JsonSchemaForm
                       schema={selectedSandboxSchema as any}
@@ -2603,7 +2663,16 @@ export function CompanyEnvironments({ mode = "list" }: CompanyEnvironmentsProps)
             <Button
               onClick={() => {
                 const flushed = flushEnvironmentForm();
-                if (flushed) environmentMutation.mutate(flushed);
+                if (!flushed) return;
+                if (isKube && editingEnvironment) {
+                  const before = originalEnvironment.current?.config ?? {};
+                  const changed = Object.keys(flushed.sandboxConfig).filter(key =>
+                    stableJsonStringify(before[key]) !== stableJsonStringify(flushed.sandboxConfig[key]));
+                  if (changed.length && !window.confirm("修改字段：" + changed.join(", ") +
+                    "\n当前企业关联专家：" + agentsUsingEnvironment.map(a => a.name).join("、") +
+                    "\n确认保存？")) return;
+                }
+                environmentMutation.mutate(flushed);
               }}
               disabled={environmentMutation.isPending || !environmentFormValid}
             >

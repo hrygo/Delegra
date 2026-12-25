@@ -1,8 +1,24 @@
 import { describe, it, expect } from "vitest";
 import { parseKubernetesProviderConfig } from "../../src/types.js";
 import { workspaceClass } from "../../src/workspace-storage.js";
+import { newOpenCodeSandbox, setExpertImage, expertSandboxErrors } from "../../../../../shared/src/expert-sandbox.js";
 
 describe("kubernetesProviderConfigSchema", () => {
+  it("parses the initial ARM64 settings after a form JSON round trip", () => {
+    const image = "registry.test/runtime@sha256:" + "a".repeat(64);
+    const config = JSON.parse(JSON.stringify(setExpertImage(newOpenCodeSandbox({
+      namespacePrefix:"team-test-", companySlug:"sandbox", nodeArch:"arm64",
+      workspaceStorageClassName:"test-workspace", gatewayProxyUrl:"http://proxy.test",
+    }), image)));
+    expect(expertSandboxErrors(config)).toEqual([]);
+    expect(config.reuseLease).toBe(false);
+    const parsed = parseKubernetesProviderConfig(config);
+    expect(parsed).toMatchObject({reuseLease:false, image});
+    expect(parsed.namespacePrefix + parsed.companySlug).toBe("team-test-sandbox");
+    expect(parsed.workspaceSizeLimit).toBe("8Gi");
+    expect(parsed.adapters?.map(a => a.runtimeImage)).toEqual([image, image]);
+    expect(() => parseKubernetesProviderConfig({...config, workspaceSizeLimit:"0Gi"})).toThrow();
+  });
   it("prefers explicit workspace storage over namespace defaults and rejects invalid names", () => {
     const classes = { sandbox: "msp-sc-test" };
     const cfg = parseKubernetesProviderConfig({ inCluster: true, workspaceStorageClassName: "fast.ssd" });

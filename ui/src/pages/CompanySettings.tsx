@@ -1,3 +1,5 @@
+import { CompanyBinding } from "../components/ExpertSandbox";
+import { environmentsApi } from "../api/environments";
 import { QueryErrorState, useQueryView } from "@/components/QueryView";
 import { ChangeEvent, type ReactNode, useEffect, useId, useState } from "react";
 import { AgentObservabilitySettingsSection } from "../components/observability/AgentObservabilitySettings";
@@ -305,6 +307,11 @@ export function CompanySettings() {
         </div>
       </div>
 
+      <section className="max-w-2xl space-y-2">
+        <h3 className="text-sm font-medium">{selectedCompany.name} · {selectedCompany.issuePrefix}</h3>
+        <DeploymentBinding company={selectedCompany.id}/>
+      </section>
+
       {/* Appearance */}
       <div className="max-w-2xl space-y-4">
         <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
@@ -572,4 +579,18 @@ function DecisionOwnerField({
       )}
     </div>
   );
+}
+function DeploymentBinding({company}:{company:string}) {
+  const {data} = useQuery({queryKey:queryKeys.environments.list(company),queryFn:()=>environmentsApi.list(company)});
+  const rows = data?.filter(e=>e.config.provider==="kubernetes") ?? [];
+  const [id,setId] = useState("");
+  const selected = rows.find(e=>e.id===id) ?? rows[0];
+  return <>
+    {selected && <label className="block text-sm">运行环境
+      <select className="ml-2 rounded-md border bg-background p-1" value={selected.id} onChange={e=>setId(e.target.value)}>
+        {rows.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}
+      </select>
+    </label>}
+    <CompanyBinding company={company} config={selected?.config ?? {}}/>
+  </>;
 }

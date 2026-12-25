@@ -1,4 +1,6 @@
 import { Router, type Request } from "express";
+import { expertSandboxStatus } from "../services/expert-sandbox-status.js";
+import { expertSandboxErrors, sandboxRecord, usesExpertSandbox } from "@paperclipai/shared";
 import { assertEnvironmentVariablesNotProtected } from "../services/protected-environment-keys.js";
 import type { Db } from "@paperclipai/db";
 import {
@@ -751,6 +753,38 @@ export function environmentRoutes(
     return (await instanceSettings.getExperimental()).enableManagedSandboxOnly === true;
   }
 
+  router.get("/companies/:companyId/environments/kubernetes-status", async (req, res) => {
+    assertCanAccessInstanceEnvironments(req);
+    const namespace = typeof req.query.namespace === "string" ? req.query.namespace : "";
+    const id = req.query.environmentId;
+    const environment = typeof id === "string" ? await svc.getById(id) : null;
+    const agentId = req.query.agentId;
+    const [lease] = environment && typeof agentId === "string" && agentId ? await svc.listLeases(environment.id, {
+      agentId,
+      companyId: req.params.companyId as string, limit: 1,
+    }) : [];
+    const evidence = sandboxRecord(lease?.metadata?.runtimeEvidence);
+    res.set("Cache-Control", "no-store").json({
+      ...await expertSandboxStatus(namespace),
+      errors: environment && usesExpertSandbox(environment.config) ? expertSandboxErrors(environment.config) : null,
+      cleanup: lease?.cleanupStatus,
+      acquiredAt: lease?.acquiredAt,
+      lastRun: lease?.heartbeatRunId ?? null,
+      imageId: typeof evidence.containerImageId === "string" ? evidence.containerImageId : null,
+      verification: typeof evidence.digestVerification === "string" ? evidence.digestVerification : null,
+    });
+  });
+
+  function checkExpertConfig(config: Record<string, unknown>) {
+    if (config.provider !== "kubernetes") return;
+    for (const key of ["workspaceSizeLimit", "workspaceStorageClassName"]) {
+      if (config[key] === "") delete config[key];
+    }
+    if (!usesExpertSandbox(config)) return;
+    const errors = expertSandboxErrors(config);
+    if (errors.length) throw unprocessable(errors.join("；"));
+  }
+
   router.get("/companies/:companyId/environments", async (req, res) => {
     assertCanReadInstanceEnvironments(req);
     const rows = await svc.list({
@@ -1080,6 +1114,7 @@ export function environmentRoutes(
   router.post("/companies/:companyId/environments", validate(createEnvironmentSchema), async (req, res) => {
     const companyId = req.params.companyId as string;
     assertCanAccessInstanceEnvironments(req);
+    checkExpertConfig(req.body.config);
     assertNoClientPlatformProvisionedMarkers(req.body.metadata);
     if (req.body.driver === "local") {
       const existingLocal = await svc.list({ driver: "local" });
@@ -1244,6 +1279,7 @@ export function environmentRoutes(
         : req.body.driver !== undefined && req.body.driver !== existing.driver
           ? {}
           : existing.config;
+    if (req.body.config !== undefined) checkExpertConfig(parseObject(configSource));
     const patch = {
       ...req.body,
       ...(req.body.envVars !== undefined

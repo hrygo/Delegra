@@ -3300,6 +3300,16 @@ function retryableOpenCodeStartupError(error: unknown): boolean {
   );
 }
 
+// Reserve the remaining 30s of Runner's thread-open budget for session setup.
+const OPENCODE_HEALTH_TIMEOUT_MS = 90_000;
+
+export function openCodeHealthTimeoutMs(): number {
+  const configured = Number(process.env.PAPERCLIP_OPENCODE_HEALTH_TIMEOUT_MS);
+  return Number.isInteger(configured) && configured >= 1_000 && configured <= OPENCODE_HEALTH_TIMEOUT_MS
+    ? configured
+    : OPENCODE_HEALTH_TIMEOUT_MS;
+}
+
 async function waitForHealth(
   baseUrl: string,
   authHeader: string,
@@ -3308,10 +3318,7 @@ async function waitForHealth(
   diagnostics: () => string,
   trace: ProviderTraceFileSink | null,
 ): Promise<unknown> {
-  const configured = Number(globalThis.process.env.PAPERCLIP_OPENCODE_HEALTH_TIMEOUT_MS);
-  const timeoutMs = Number.isInteger(configured) && configured >= 1000 && configured <= 90_000
-    ? configured : 10_000;
-  const deadline = Date.now() + timeoutMs;
+  const deadline = Date.now() + openCodeHealthTimeoutMs();
   while (Date.now() < deadline) {
     if (process.exitCode !== null || process.signalCode !== null) {
       const detail = redact(diagnostics());

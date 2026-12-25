@@ -258,7 +258,14 @@ describe("server-owned Codex runner selection", () => {
     expect(resolveNewAgentRunner(selected)).toEqual(selected);
     expect(resolveNewAgentRunner({ ...selected, runner: "legacy" })).toMatchObject({ adapterType: "opencode_local", adapterConfig: { model: adapterConfig.model, dangerouslySkipPermissions: true } });
   });
-  it.each([{ driver: "local", platform: "win32", architecture: "x64" }, { driver: "local", platform: "linux", architecture: "arm64", libc: "glibc" as const, glibcVersion: "2.39" }, { driver: "ssh", platform: "linux", architecture: "arm64", libc: "glibc" as const, glibcVersion: "2.39" }, { driver: "sandbox", platform: "linux", architecture: "arm64", libc: "glibc" as const, glibcVersion: "2.39" }, { driver: "local", platform: "linux", architecture: "arm64", libc: "musl" as const }, { driver: "local", platform: "linux", architecture: "x64", libc: "glibc" as const, glibcVersion: "2.38" }, { driver: "sandbox" }])("keeps OpenCode legacy on unqualified $driver/$platform targets", target => {
+  it.each(["glibc 2.36", "2.36", "2.39"])("selects the OpenCode sandbox runner on qualified Linux ARM64 %s", glibcVersion => {
+    const target = { driver: "sandbox", platform: "linux", architecture: "arm64", libc: "glibc" as const, glibcVersion };
+    expect(agentRunnerAvailability("opencode_local", target).defaultRunner).toBe("paperclip");
+    expect(resolveNewAgentRunner({ adapterType: "opencode_local", adapterConfig: { model: "paperclip/openai/deepseek-v4-flash" }, runner: "paperclip", target }))
+      .toMatchObject({ adapterType: "paperclip_runner", adapterConfig: { provider: "opencode" } });
+    expect(agentRunnerAvailability("pi_local", target).supportedRunners).toEqual(["legacy"]);
+  });
+  it.each([{ driver: "local", platform: "win32", architecture: "x64" }, { driver: "local", platform: "linux", architecture: "arm64", libc: "glibc" as const, glibcVersion: "2.39" }, { driver: "ssh", platform: "linux", architecture: "arm64", libc: "glibc" as const, glibcVersion: "2.39" }, { driver: "sandbox", platform: "linux", architecture: "arm64", libc: "glibc" as const, glibcVersion: "2.35" }, ...[undefined, "unknown", "2.36bad"].map(glibcVersion => ({ driver: "sandbox", platform: "linux", architecture: "arm64", libc: "glibc" as const, glibcVersion })), { driver: "sandbox", platform: "linux", architecture: "arm64", libc: "musl" as const, glibcVersion: "2.39" }, { driver: "local", platform: "linux", architecture: "arm64", libc: "musl" as const }, { driver: "local", platform: "linux", architecture: "x64", libc: "glibc" as const, glibcVersion: "2.38" }, { driver: "sandbox" }])("keeps OpenCode legacy on unqualified $driver/$platform targets", target => {
     const input = { adapterType: "opencode_local", adapterConfig: { model: "custom/model", command: "custom-opencode" }, target };
     expect(agentRunnerAvailability("opencode_local", target)).toEqual({ supportedRunners: ["legacy"], defaultRunner: "legacy" });
     expect(resolveNewAgentRunner(input)).toEqual({ adapterType: input.adapterType, adapterConfig: input.adapterConfig });
@@ -584,6 +591,19 @@ describe("server-owned Codex runner selection", () => {
     expect(state.ssh).not.toHaveBeenCalled();
     expect(state.resolveEnvironment).not.toHaveBeenCalled();
     if (expected === "codex_local") await expect(resolveNewAgentRunnerForCompany({} as never, "company", { adapterType: "codex_local", runner: "paperclip", defaultEnvironmentId: "sandbox" })).rejects.toMatchObject({ status: 422 });
+  });
+  it("requires a qualified Runner for automatic OpenCode selection in an expert sandbox", async () => {
+    state.getEnvironment.mockResolvedValue({
+      id: "sandbox", driver: "sandbox", status: "active",
+      config: { provider: "kubernetes", adapterType: "opencode_local", adapters: [{ adapterType: "paperclip_runner" }] },
+    });
+    const input = { adapterType: "opencode_local", defaultEnvironmentId: "sandbox", adapterConfig: { model: "paperclip/openai/deepseek-v4-flash" } };
+    const select = (runner?: "auto" | "legacy") => resolveNewAgentRunnerForCompany({} as never, "company", { ...input, runner });
+    await expect(select()).rejects.toMatchObject({ status: 422 });
+    await expect(select("auto")).rejects.toMatchObject({ status: 422 });
+    await expect(select("legacy")).resolves.toMatchObject({ adapterType: "opencode_local" });
+    state.sandboxQualification.mockResolvedValue({ platform: "linux", architecture: "arm64", libc: "glibc", glibcVersion: "glibc 2.36" });
+    await expect(select()).resolves.toMatchObject({ adapterType: "paperclip_runner", adapterConfig: { provider: "opencode" } });
   });
   it("does not infer a sandbox image architecture from its driver", async () => {
     state.getEnvironment.mockResolvedValue({ id: "sandbox", driver: "sandbox", status: "active", config: { provider: "daytona" } });

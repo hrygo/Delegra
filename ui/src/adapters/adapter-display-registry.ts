@@ -230,6 +230,12 @@ export function agentDisplayAdapterType(agent: { adapterType: string; adapterCon
   return ["codex_local", "claude_local", "opencode_local", "pi_local", "antigravity_runtime"].includes(harness) ? harness : agent.adapterType;
 }
 
+export function agentExecutionLabel(agent: Parameters<typeof agentDisplayAdapterType>[0]): string {
+  const name = getAdapterLabel(agentDisplayAdapterType(agent));
+  if (agent.adapterType === "paperclip_runner" && name !== "Paperclip Runner") return name + " · Paperclip Runner";
+  return agent.adapterType === "opencode_local" ? name + " · 直接执行" : name;
+}
+
 export function isKnownAdapterType(type: string): boolean {
   return type in adapterDisplayMap;
 }

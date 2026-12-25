@@ -1,23 +1,5 @@
 import { z } from "zod";
 
-// Vite supplies the public endpoint list for form validation. The server
-// independently checks its deployment configuration on every parse.
-declare const __DELEGRA_HTTP_CHAT_BASE_URLS__: string;
-function trustedHttpChatBase(url: URL): boolean {
-  const configured = typeof __DELEGRA_HTTP_CHAT_BASE_URLS__ !== "undefined"
-    ? __DELEGRA_HTTP_CHAT_BASE_URLS__
-    : typeof process !== "undefined" ? process.env.DELEGRA_HTTP_CHAT_BASE_URLS : undefined;
-  const canonical = url.href.replace(/\/+$/, "");
-  return (configured ?? "").split(",").some(entry => {
-    try {
-      const allowed = new URL(entry.trim());
-      return allowed.protocol === "http:" && allowed.href.replace(/\/+$/, "") === canonical;
-    } catch {
-      return false;
-    }
-  });
-}
-
 /** Value-free routing stored on the connection, never supplied by an agent binding. */
 export const aiProviderRoutingSchema = z
   .object({
@@ -80,15 +62,15 @@ export const aiProviderRoutingSchema = z
           url.password ||
           url.search ||
           url.hash ||
-          (url.protocol !== "https:" && !(url.protocol === "http:" &&
-            (loopback || (route.kind === "gateway" && route.protocol === "chat" && trustedHttpChatBase(url)))))
+          !["http:", "https:"].includes(url.protocol) ||
+          /^169\.254\.\d+\.\d+$/.test(url.hostname)
         )
           throw new Error();
         if (route.kind === "local" && !loopback)
           invalid("A local endpoint must use localhost or a loopback address.");
       } catch {
         invalid(
-          "Use HTTPS or an approved HTTP chat endpoint without credentials, query parameters, or a fragment. Local endpoints may use HTTP.",
+          "Use an HTTP or HTTPS endpoint without credentials, query parameters, fragments, or link-local IPv4 addresses.",
         );
       }
     }

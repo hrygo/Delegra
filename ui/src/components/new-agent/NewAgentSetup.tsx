@@ -356,6 +356,19 @@ function Setup({
     if (requestAccountModels) void refreshAccountModels();
   }, [requestAccountModels, accountModelScope, refreshAccountModels]);
   const environment = envs.data?.find((env) => env.id === environmentId);
+  const useOpenCodeRunner = adapterType === "opencode_local" && environment?.config.provider === "kubernetes"
+    && environment.config.adapterType === "opencode_local" && Array.isArray(environment.config.adapters)
+    && environment.config.adapters.some(a => a?.adapterType === "paperclip_runner" && a.enabled !== false);
+  const previousRunner = useRef<AgentRunnerChoice | null>(null);
+  useEffect(() => {
+    if (useOpenCodeRunner) {
+      previousRunner.current ??= runner;
+      if (runner !== "paperclip") setRunner("paperclip");
+    } else if (previousRunner.current !== null && environment) {
+      setRunner(previousRunner.current);
+      previousRunner.current = null;
+    }
+  }, [useOpenCodeRunner, runner, environment]);
   const setupEnvironmentKey = JSON.stringify([companyId, environmentId, environment?.config]);
   const setupEnvironmentRef = useRef("");
   setupEnvironmentRef.current = setupEnvironmentKey;

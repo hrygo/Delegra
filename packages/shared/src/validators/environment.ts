@@ -26,6 +26,7 @@ export const createEnvironmentSchema = z.object(environmentFields).strict();
 export type CreateEnvironment = z.infer<typeof createEnvironmentSchema>;
 
 export const updateEnvironmentSchema = z.object({
+  expectedUpdatedAt: z.string().datetime().optional(),
   name: z.string().min(1).optional(),
   description: z.string().optional().nullable(),
   driver: environmentDriverSchema.optional(),

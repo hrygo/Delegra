@@ -16,7 +16,6 @@ const apiProxy = createApiProxy();
 
 export default defineConfig(({ mode }) => ({
   define: {
-    __DELEGRA_HTTP_CHAT_BASE_URLS__: JSON.stringify(process.env.DELEGRA_HTTP_CHAT_BASE_URLS ?? ""),
     __PAPERCLIP_BUILD_COMMIT__: JSON.stringify(
       readBrowserBuildCommit(__dirname),
     ),

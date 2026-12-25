@@ -1,3 +1,4 @@
+import { expertIsolationErrors } from "@paperclipai/shared";
 import { createHash } from "node:crypto";
 import {
   EmployeeExpertsError,
@@ -262,20 +263,9 @@ export function resolveEmployeeExpertIsolationEnvironmentId(input: {
   }).environmentId;
 }
 
+
 export function isVerifiedKubernetesEmployeeExpertEnvironment(config: Record<string, unknown>): boolean {
-  const warmPool = config.warmPool && typeof config.warmPool === "object"
-    ? config.warmPool as Record<string, unknown>
-    : null;
-  const zeroTrust = config.expertZeroTrust && typeof config.expertZeroTrust === "object"
-    ? config.expertZeroTrust as Record<string, unknown>
-    : null;
-  return config.provider === "kubernetes"
-    && config.backend === "sandbox-cr"
-    && config.runnerLifecycleMode === "per_turn"
-    && config.reuseLease === false
-    && (config.sandboxApiVersion === "agents.x-k8s.io/v1alpha1" || config.sandboxApiVersion === "agents.x-k8s.io/v1beta1")
-    && warmPool?.enabled !== true
-    && zeroTrust?.enabled === true;
+  return config.provider === "kubernetes" && expertIsolationErrors(config).length === 0;
 }
 
 export function isVerifiedKubernetesPerTaskIsolationProvider(input: {

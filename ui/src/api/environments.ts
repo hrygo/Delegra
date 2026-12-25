@@ -132,6 +132,7 @@ export const environmentsApi = {
     metadata?: Record<string, unknown> | null;
   }) => api.post<Environment>(`/companies/${companyId}/environments`, body),
   update: (environmentId: string, body: {
+    expectedUpdatedAt?: string;
     name?: string;
     description?: string | null;
     driver?: "local" | "ssh" | "sandbox" | "plugin";

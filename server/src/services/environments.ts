@@ -1247,7 +1247,9 @@ export function environmentService(db: Db) {
       const row = await writeDb
         .update(environments)
         .set({ ...values, ...(metadataUpdate ? { metadata: metadataUpdate } : {}) })
-        .where(eq(environments.id, id))
+        .where(and(eq(environments.id, id), patch.expectedUpdatedAt
+          ? sql`date_trunc('milliseconds', ${environments.updatedAt}) = ${new Date(patch.expectedUpdatedAt).toISOString()}::timestamptz`
+          : undefined))
         .returning()
         .then((rows) => rows[0] ?? null)
         .catch((error) => {
@@ -1259,6 +1261,7 @@ export function environmentService(db: Db) {
           }
           throw error;
         });
+      if (!row && patch.expectedUpdatedAt) throw conflict("环境已更新，请刷新后重新编辑");
       return row ? toEnvironment(row) : null;
     },
 
@@ -1488,15 +1491,21 @@ export function environmentService(db: Db) {
       environmentId: string,
       filters: {
         status?: string;
+        companyId?: string;
+        limit?: number;
+        agentId?: string;
       } = {},
     ): Promise<EnvironmentLease[]> => {
       const conditions = [eq(environmentLeases.environmentId, environmentId)];
+      if (filters.companyId) conditions.push(eq(environmentLeases.companyId, filters.companyId));
+      if (filters.agentId) conditions.push(sql`${environmentLeases.metadata}->>'agentId' = ${filters.agentId}`);
       if (filters.status) conditions.push(eq(environmentLeases.status, filters.status));
-      const rows = await db
+      const query = db
         .select()
         .from(environmentLeases)
         .where(and(...conditions))
         .orderBy(desc(environmentLeases.lastUsedAt), desc(environmentLeases.createdAt));
+      const rows = await (filters.limit ? query.limit(filters.limit) : query);
       return rows.map(toEnvironmentLease);
     },
 

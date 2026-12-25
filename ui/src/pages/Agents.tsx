@@ -36,7 +36,7 @@ import { AlertTriangle, Bot, MessagesSquare } from "lucide-react";
 import { AGENT_ROLE_LABELS, type Agent, type Environment, type EnvironmentCapabilities } from "@paperclipai/shared";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "../hooks/useSharedPolling";
 
-import { agentDisplayAdapterType, getAdapterLabel } from "../adapters/adapter-display-registry";
+import { agentExecutionLabel } from "../adapters/adapter-display-registry";
 
 const roleLabels = AGENT_ROLE_LABELS as Record<string, string>;
 
@@ -665,7 +665,7 @@ function AgentMetaColumns({
   showEnvironment: boolean;
 }) {
   const model = getConfiguredModel(agent);
-  const adapterLabel = getAdapterLabel(agentDisplayAdapterType(agent));
+  const adapterLabel = agentExecutionLabel(agent);
   return (
     <>
       <div className="w-44 min-w-0 leading-tight">
@@ -675,7 +675,7 @@ function AgentMetaColumns({
         >
           {model ?? "—"}
         </div>
-        <div className="truncate font-mono text-(length:--text-micro) text-muted-foreground/70" title={adapterLabel}>
+        <div className="break-words font-mono text-(length:--text-micro) text-muted-foreground/70" title={agent.adapterType}>
           {adapterLabel}
         </div>
       </div>

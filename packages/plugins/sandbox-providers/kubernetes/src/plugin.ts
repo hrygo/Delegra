@@ -716,7 +716,7 @@ const plugin = definePlugin({
           tolerations: isolation.tolerations,
           podAnnotations: isolation.podAnnotations,
           priorityClassName,
-          workspaceSizeLimit: useProfileSizing ? sizing.workspaceSizeLimit : undefined,
+          workspaceSizeLimit: config.workspaceSizeLimit ?? (useProfileSizing ? sizing.workspaceSizeLimit : undefined),
           tmpSizeLimit: useProfileSizing ? sizing.tmpSizeLimit : undefined,
           shmSizeLimit: useProfileSizing ? sizing.shmSizeLimit : undefined,
         })

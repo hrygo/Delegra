@@ -51,7 +51,7 @@ const manifest: PaperclipPluginManifestV1 = {
           },
           workspaceStorageClassName: {
             type: "string",
-            description: "StorageClass for new retained Sandbox workspace claims. Omit to use the cluster default.",
+            description: "StorageClass for new workspace claims. Falls back to namespace settings, then cluster default.",
           },
           imageRegistry: {
             type: "string",

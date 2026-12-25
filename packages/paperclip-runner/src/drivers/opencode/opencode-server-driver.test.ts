@@ -40,6 +40,7 @@ import {
   openCodeServerDriverInternals,
   openCodeSessionNewestTurnPage,
   resolvePinnedOpenCodeCommand,
+  openCodeHealthTimeoutMs,
 } from "./opencode-server-driver.js";
 import {
   harnessRoutingSessionId,
@@ -171,6 +172,22 @@ afterEach(async () => {
 
 afterAll(async () => {
   if (fixtureRoot) await rm(fixtureRoot, { recursive: true, force: true });
+});
+
+describe("OpenCode health timeout", () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each([
+    [undefined, 90_000],
+    ["1000", 1_000],
+    ["45000", 45_000],
+    ["999", 90_000],
+    ["90001", 90_000],
+    ["invalid", 90_000],
+  ] as const)("resolves %s to %i ms", (value, expected) => {
+    vi.stubEnv("PAPERCLIP_OPENCODE_HEALTH_TIMEOUT_MS", value);
+    expect(openCodeHealthTimeoutMs()).toBe(expected);
+  });
 });
 
 describe("OpenCodeServerDriver", () => {

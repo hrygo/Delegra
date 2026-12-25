@@ -35,15 +35,24 @@ export const PAPERCLIP_RUNNER_MINIMUM_GLIBC_VERSION = "2.39";
 export function supportsLinuxLibc(libc?: "glibc" | "musl" | "unknown", version?: string): boolean {
   if (libc !== undefined && libc !== "glibc") return false;
   if (version === undefined) return true;
+  return supportsGlibcVersion(version, PAPERCLIP_RUNNER_MINIMUM_GLIBC_VERSION);
+}
+
+function supportsGlibcVersion(version: string, minimum: string): boolean {
   const match = typeof version === "string" ? version.trim().match(/^(?:glibc\s+)?(\d+)\.(\d+)(?:\.\d+)?$/) : null;
   if (!match) return false;
   const major = Number(match[1]), minor = Number(match[2]);
   if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor)) return false;
-  const [requiredMajor, requiredMinor] = PAPERCLIP_RUNNER_MINIMUM_GLIBC_VERSION.split(".").map(Number);
+  const [requiredMajor, requiredMinor] = minimum.split(".").map(Number);
   return major > requiredMajor! || (major === requiredMajor && minor >= requiredMinor!);
 }
 
-export function paperclipRunnerSupportsPlatform(harness: string, platform: string, architecture: string, libc?: "glibc" | "musl" | "unknown", glibcVersion?: string): boolean {
+export function paperclipRunnerSupportsPlatform(harness: string, platform: string, architecture: string, libc?: "glibc" | "musl" | "unknown", glibcVersion?: string, driver?: string): boolean {
+  // The Linux ARM64 OpenCode sandbox ships its own matched daemon and provider
+  // pack built for Debian 12. Local and SSH installs use different artifacts.
+  if (driver === "sandbox" && harness === "opencode_local" && platform === "linux" && architecture === "arm64") {
+    return libc === "glibc" && !!glibcVersion && supportsGlibcVersion(glibcVersion, "2.36");
+  }
   return !!paperclipRunnerProfileForHarness(harness)
     && (harness !== "grok_local" || (platform === "linux" && architecture === "x64") || (platform === "darwin" && architecture === "arm64"))
     && !(["opencode_local", "pi_local"].includes(harness) && platform === "linux" && architecture === "arm64")

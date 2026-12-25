@@ -4,6 +4,7 @@ import {
   validateSubmittedBrowserCode,
 } from "@/lib/onboarding-login-helpers";
 import { useVisibilityLoginRecovery } from "@/lib/use-visibility-login-recovery";
+import { ExpertReadiness } from "./ExpertSandbox";
 import { matchesAdapterLoginTarget, useAdapterLoginCancellation } from "./useAdapterLoginCancellation";
 import { QueryStateConflictError } from "@/lib/query-client";
 import { ACCOUNT_BOUND_MODEL_DISCOVERY_QUERY_OPTIONS, antigravityModelGroup, isAccountBoundAcpxAgent } from "@/lib/native-model-catalog";
@@ -1140,7 +1141,7 @@ export function AgentConfigForm(props: AgentConfigFormProps) {
       ? queryKeys.environments.capabilities(selectedCompanyId)
       : ["environment-capabilities", "none"],
     queryFn: () => environmentsApi.capabilities(selectedCompanyId!),
-    enabled: Boolean(selectedCompanyId) && adapterCaps.login != null,
+    enabled: Boolean(selectedCompanyId) && (adapterCaps.login != null || isRunnerHarness),
   });
 
   // When the instance forces Kubernetes execution, new agents must default to the
@@ -1353,8 +1354,11 @@ export function AgentConfigForm(props: AgentConfigFormProps) {
     return omitUndefinedEntries(next);
   }
 
+  const testStamp = useRef<{ key: string; start: number; elapsed?: number } | null>(null);
+  const runtimeKey = JSON.stringify([upgradeEnvironment?.id, upgradeEnvironment?.updatedAt, currentAiConnection, effectiveConfig.model, harnessType, runner, adapterType]);
   const testEnvironment = useMutation({
     mutationFn: async () => {
+      testStamp.current = { key: runtimeKey, start: Date.now() };
       if (!selectedCompanyId) {
         throw new Error("Select an organization to test adapter environment");
       }
@@ -1461,6 +1465,9 @@ export function AgentConfigForm(props: AgentConfigFormProps) {
         return testAgentSetup({ companyId: selectedCompanyId, adapterType, providerAdapter, adapterConfig, agentId, aiConnection, environmentId, ...testRunnerSelection });
       }
       return agentsApi.testEnvironment(selectedCompanyId, adapterType, { adapterConfig, agentId, aiConnection, environmentId, ...testRunnerSelection });
+    },
+    onSettled: () => {
+      if (testStamp.current) testStamp.current.elapsed = Date.now() - testStamp.current.start;
     },
   });
   const [testActionPending, setTestActionPending] = useState(false);
@@ -2077,6 +2084,19 @@ export function AgentConfigForm(props: AgentConfigFormProps) {
 
       {/* ---- Adapter ---- */}
       <div data-config-section="adapter" className={cn(!cards && (isCreate ? "border-t border-border" : "border-b border-border"))}>
+        {!isCreate && <div className="flex flex-wrap gap-x-5 gap-y-1 px-4 py-2 text-xs text-muted-foreground">
+          <span>执行适配器 <code>{props.agent.adapterType}</code></span>
+          {props.agent.adapterType === "paperclip_runner" && <span>Runner 提供方 <code>{String(props.agent.adapterConfig.provider ?? "未设置")}</code></span>}
+          <span>运行框架 <code>{agentHarnessType(props.agent.adapterType,props.agent.adapterConfig)}</code></span>
+        </div>}
+        {selectedCompanyId && upgradeEnvironment?.config?.provider === "kubernetes" && harnessType === "opencode_local" && (
+          <ExpertReadiness company={selectedCompanyId} config={upgradeEnvironment.config} environmentId={upgradeEnvironment.id}
+            agentId={isCreate ? undefined : props.agent.id}
+            connected={Boolean(currentAiConnection)} pending={testActionPending || testEnvironment.isPending}
+            result={testResult} failed={Boolean(testActionError || testEnvironment.error)}
+            elapsed={testStamp.current?.elapsed} stale={!!testStamp.current && testStamp.current.key !== runtimeKey}
+            pluginReady={environmentCapabilities ? !!environmentCapabilities.sandboxProviders?.kubernetes?.supportsRunExecution : undefined} />
+        )}
         {untitled("adapter") && !showInlineAdapterTestEnvironmentButton ? null : <div className={cn(cards ? "flex items-center justify-between mb-3" : "px-4 py-2 flex items-center justify-between gap-2")}>
           {cards
             ? (untitled("adapter") ? <span /> : <h3 className="text-sm font-medium">{props.sectionTitles?.["adapter"] ?? "Adapter"}</h3>)

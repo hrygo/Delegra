@@ -11,11 +11,15 @@ export const storageClassNameSchema = z.string().trim().min(1).max(253)
 export const kubernetesProviderConfigSchema = z
   .object({
     inCluster: z.boolean().default(false),
+    expertWorkspace: z.boolean().optional(),
+    reuseLease: z.boolean().optional(),
+    image: z.string().optional(),
     kubeconfig: z.string().optional(),
 
-    namespacePrefix: z.string().regex(/^[a-z0-9-]{1,32}$/).default("paperclip-"),
+    namespacePrefix: z.string().regex(/^[a-z0-9-]{0,32}$/).default("paperclip-"),
     companySlug: z.string().regex(/^[a-z0-9-]{1,32}$/).optional(),
     workspaceStorageClassName: storageClassNameSchema.optional(),
+    workspaceSizeLimit: z.string().regex(/^[1-9]\d*Gi$/).optional(),
 
     imageRegistry: z.string().url().optional(),
     imageAllowList: z.array(z.string()).default([]),
