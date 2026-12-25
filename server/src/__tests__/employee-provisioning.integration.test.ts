@@ -69,8 +69,31 @@ it("provisions once for parallel signed exchanges, rejecting collisions and wron
     request.name = "Renamed";
     const next = await enabled.exchangeToken(request);
     expect((await enabled.verifyCredential(next.access_token))?.principalId).toEqual(identity?.principalId);
+    const sso = "http://iam.example.test/oidc";
+    const env = { DELEGRA_SSO_ISSUER: sso, DELEGRA_COMPANY_ID: orgId, DELEGRA_EMPLOYEE_TOKEN_SECRET: randomUUID(),
+      DELEGRA_IAM_USERINFO_URL: "https://stale.example.test", DELEGRA_IAM_PROVISION_ORG_ID: randomUUID() };
+    const singleCompany = createProductionEmployeeTokenExchangeService(db, { ...options, env });
+    const minimal = { grant_type: "employee_profile", subject_token: "opaque" };
+    const unconfigured = createProductionEmployeeTokenExchangeService(db, {
+      ...options, env: { ...env, DELEGRA_COMPANY_ID: undefined, DELEGRA_NACOS_COMPANY_ID: orgId },
+    });
+    await expect(unconfigured.exchangeToken(minimal)).rejects.toMatchObject({ code: "EXPERT_AUTH_INVALID" });
+    fetchMock.mockReset().mockImplementation(async (url, init) => {
+      if (String(url) === sso + "/.well-known/openid-configuration" && !new Headers(init?.headers).has("Authorization")) {
+        return Response.json({ issuer: sso, userinfo_endpoint: sso + "/dynamic" });
+      }
+      if (String(url) === sso + "/dynamic" && new Headers(init?.headers).get("Authorization") === "Bearer opaque") {
+        return Response.json({ employeeNumber: "00018", displayName: "Employee", sub: "unrelated" });
+      }
+      return new Response(null, { status: 401 });
+    });
+    const result = await singleCompany.exchangeToken({ ...minimal, org_id: randomUUID(), scope: "admin" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.employee).toEqual({ issuer: sso, subject: "00018", orgId });
+    expect(await singleCompany.verifyCredential(result.access_token)).toMatchObject(result.employee!);
+    await expect(singleCompany.exchangeToken({ ...minimal, subject_token: "invalid" })).rejects.toMatchObject({ code: "EXPERT_AUTH_INVALID" });
     const users = await db.select().from(authUsers);
-    expect(users).toHaveLength(2);
+    expect(users).toHaveLength(3);
     expect(users.find(row => row.id === identity?.principalId)).toMatchObject({
       name: "Renamed", email: "00987@delegra.com", emailVerified: false,
     });

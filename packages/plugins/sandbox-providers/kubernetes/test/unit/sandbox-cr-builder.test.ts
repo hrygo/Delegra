@@ -26,6 +26,15 @@ const baseInput = {
 };
 
 describe("buildSandboxCrManifest", () => {
+  it("sets the requested StorageClass only for retained workspace claims", () => {
+    const workspaceStorageClassName = "msp-sc-test";
+    const retained = { ...baseInput, retainWorkspace: true };
+    const cr = buildRawSandboxCrManifest({ ...retained, workspaceStorageClassName });
+    expect(cr).toHaveProperty("spec.volumeClaimTemplates.0.spec.storageClassName", workspaceStorageClassName);
+    expect(buildRawSandboxCrManifest(retained)).not.toHaveProperty("spec.volumeClaimTemplates.0.spec.storageClassName");
+    expect(buildRawSandboxCrManifest({ ...baseInput, workspaceStorageClassName })).not.toHaveProperty("spec.volumeClaimTemplates");
+  });
+
   it("returns a Sandbox CR with the correct apiVersion and kind", () => {
     const cr = buildSandboxCrManifest(baseInput);
     expect(cr.apiVersion).toBe("agents.x-k8s.io/v1alpha1");

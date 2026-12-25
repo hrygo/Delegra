@@ -1504,7 +1504,15 @@ impl CodexProvider {
                 "thread/start"
             };
             stage = ProviderStartupStage::ThreadOpen;
-            let opened = provider.request(method, params)?;
+            let opened = if config.provider == "opencode" {
+                // Leave room for the proxy's 90s health check and session setup.
+                let deadline = std::time::Instant::now() + Duration::from_secs(120);
+                provider
+                    .request_classified_until(method, params, Some(deadline))
+                    .map_err(ProviderRequestError::into_inner)?
+            } else {
+                provider.request(method, params)?
+            };
             if config.launch_policy.is_some()
                 && opened
                     .pointer("/activePermissionProfile/id")

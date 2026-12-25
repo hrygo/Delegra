@@ -89,7 +89,9 @@ export function buildDirectRunnerConnectUrl(input: {
       { cause: error },
     );
   }
-  if (url.protocol !== "wss:") {
+  const intranetWs = url.protocol === "ws:" && typeof process !== "undefined" &&
+    process.env.DELEGRA_RUNNER_ALLOW_WS === "1";
+  if (url.protocol !== "wss:" && !intranetWs) {
     throw new PaperclipRunnerTransportError(
       "runner_direct_wss_failed",
       "Remote runner connectivity requires a wss: runner public URL.",

@@ -441,6 +441,7 @@ export class OpenCodeServerDriver implements HarnessDriver {
       maxBytes: this.#options.environment?.PAPERCLIP_PROVIDER_TRACE_MAX_BYTES,
     });
     let lastError: unknown = null;
+    const startupStartedAt = Date.now();
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       let session: OpenCodeHarnessSession | null = null;
       let runtime: OpenCodeRuntime | null = null;
@@ -523,7 +524,7 @@ export class OpenCodeServerDriver implements HarnessDriver {
       } catch (error) {
         lastError = error;
         await runtime?.close({ finalizeTrace: false });
-        if (attempt === 3 || !retryableOpenCodeStartupError(error)) {
+        if (attempt === 3 || Date.now() - startupStartedAt >= 10_000 || !retryableOpenCodeStartupError(error)) {
           await trace?.finish({ reason: "opencode_session_start_failed" });
           throw error;
         }
@@ -3307,7 +3308,10 @@ async function waitForHealth(
   diagnostics: () => string,
   trace: ProviderTraceFileSink | null,
 ): Promise<unknown> {
-  const deadline = Date.now() + 10_000;
+  const configured = Number(globalThis.process.env.PAPERCLIP_OPENCODE_HEALTH_TIMEOUT_MS);
+  const timeoutMs = Number.isInteger(configured) && configured >= 1000 && configured <= 90_000
+    ? configured : 10_000;
+  const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (process.exitCode !== null || process.signalCode !== null) {
       const detail = redact(diagnostics());

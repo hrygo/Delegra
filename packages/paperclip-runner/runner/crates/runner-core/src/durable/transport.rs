@@ -165,7 +165,11 @@ where
             "WebSocket destination resolved to no addresses",
         ));
     }
-    if !parsed.secure && addresses.iter().any(|address| !address.ip().is_loopback()) {
+    // Only intranet builds opt into remote ws. Never take this setting from a task.
+    if !parsed.secure
+        && option_env!("DELEGRA_RUNNER_ALLOW_WS") != Some("1")
+        && addresses.iter().any(|address| !address.ip().is_loopback())
+    {
         return Err(DurableRunnerError::invalid(
             "plaintext WebSocket destinations must all resolve to loopback",
         ));
@@ -2040,10 +2044,11 @@ mod tests {
     }
 
     #[test]
-    fn url_resolution_rejects_non_loopback_and_ambiguous_inputs() {
+    fn url_resolution_respects_transport_build_and_rejects_ambiguous_inputs() {
         let public = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)), 80);
-        assert!(
-            resolve_ws_target_with("ws://example.test:80/path", |_, _| Ok(vec![public])).is_err()
+        assert_eq!(
+            resolve_ws_target_with("ws://example.test:80/path", |_, _| Ok(vec![public])).is_ok(),
+            option_env!("DELEGRA_RUNNER_ALLOW_WS") == Some("1")
         );
         let secure = resolve_ws_target_with("wss://example.test/path", |host, port| {
             assert_eq!(host, "example.test");

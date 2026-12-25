@@ -234,6 +234,9 @@ export function createHttpLogger(baseLogger: Logger) {
         : value;
     },
     customProps(req, res) {
+      if (/^\/oauth\/token-exchange\/?(?:[?#]|$)/i.test(requestClassificationUrl(req) ?? "")) {
+        return { reqBody: "[REDACTED]" };
+      }
       if (res.statusCode >= 400) {
         const ctx = (res as any).__errorContext;
         if (/^\/mcp\/(?:oauth|paperclip)(?:\/|$)/.test(requestClassificationUrl(req) ?? "")) {

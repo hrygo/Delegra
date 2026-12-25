@@ -49,6 +49,10 @@ const manifest: PaperclipPluginManifestV1 = {
             type: "string",
             description: "Override the auto-derived company slug used in the tenant namespace name.",
           },
+          workspaceStorageClassName: {
+            type: "string",
+            description: "StorageClass for new retained Sandbox workspace claims. Omit to use the cluster default.",
+          },
           imageRegistry: {
             type: "string",
             description: "Override the default registry for agent runtime images (default: ghcr.io/paperclipai).",

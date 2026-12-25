@@ -28,6 +28,12 @@ function mockRegistry(bytes: Uint8Array, item = entry, namespace = "team") {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Nacos company repository", () => {
+  it("uses the common company in preference to the legacy Nacos setting", () => {
+    const current = { ...env, DELEGRA_COMPANY_ID: "two" };
+    expect(nacosSkills("one", current)).toBeNull();
+    expect(nacosSkills("two", current)).toBeTruthy();
+  });
+
   it("lists available namespaces, rejects unknown ids and binds previews to the selected namespace", async () => {
     const bytes = createZipArchive({ "SKILL.md": "hello" }, "reports");
     mockRegistry(bytes);

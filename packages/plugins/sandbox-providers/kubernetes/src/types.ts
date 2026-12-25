@@ -5,6 +5,8 @@ import type { ExpertResourceProfileName } from "./sandbox-cr-builder.js";
 import type { DataClassificationLevel } from "./capacity-admission.js";
 
 const cidrRegex = /^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/;
+export const storageClassNameSchema = z.string().trim().min(1).max(253)
+  .regex(/^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)*$/);
 
 export const kubernetesProviderConfigSchema = z
   .object({
@@ -13,6 +15,7 @@ export const kubernetesProviderConfigSchema = z
 
     namespacePrefix: z.string().regex(/^[a-z0-9-]{1,32}$/).default("paperclip-"),
     companySlug: z.string().regex(/^[a-z0-9-]{1,32}$/).optional(),
+    workspaceStorageClassName: storageClassNameSchema.optional(),
 
     imageRegistry: z.string().url().optional(),
     imageAllowList: z.array(z.string()).default([]),

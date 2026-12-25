@@ -108,6 +108,7 @@ export function resolvePodSizing(
 
 export interface BuildSandboxCrManifestInput {
   retainWorkspace?: boolean;
+  workspaceStorageClassName?: string;
   apiVersion?: "agents.x-k8s.io/v1alpha1" | "agents.x-k8s.io/v1beta1";
   namespace: string;
   sandboxName: string;
@@ -179,6 +180,7 @@ export function buildSandboxCrManifest(
           metadata: { name: "workspace" },
           spec: {
             accessModes: ["ReadWriteOnce"],
+            ...(input.workspaceStorageClassName ? { storageClassName: input.workspaceStorageClassName } : {}),
             resources: { requests: { storage: input.workspaceSizeLimit ?? "8Gi" } },
           },
         }],

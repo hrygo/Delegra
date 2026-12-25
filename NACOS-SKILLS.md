@@ -6,7 +6,7 @@
 | --- | --- |
 | DELEGRA_NACOS_URL | API 根地址，例如 https://registry.example/nacos，省略 /v3 |
 | DELEGRA_NACOS_NAMESPACE | 可选的默认命名空间 ID，未配置时选列表第一项 |
-| DELEGRA_NACOS_COMPANY_ID | Delegra 公司 UUID |
+| DELEGRA_COMPANY_ID | 单企业 UUID，与员工开户共用。未设置时兼容 DELEGRA_NACOS_COMPANY_ID |
 | DELEGRA_NACOS_USERNAME | 启用认证时使用的只读账号 |
 | DELEGRA_NACOS_PASSWORD | 通过服务端密钥配置注入，与用户名成对配置 |
 

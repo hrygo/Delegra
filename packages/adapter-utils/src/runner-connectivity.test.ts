@@ -196,6 +196,21 @@ describe("paperclip runner transport routing", () => {
     ).rejects.toMatchObject({ code: "runner_ingress_unavailable" });
   });
 
+  it("supports intranet WS without restricting the host, retaining URL checks", () => {
+    try {
+      vi.stubEnv("DELEGRA_RUNNER_ALLOW_WS", "1");
+      const build = (runnerPublicUrl: string) => buildDirectRunnerConnectUrl({ runnerPublicUrl, runId: "run1" });
+      for (const base of ["ws://192.0.2.1:3100", "ws://control.internal", "wss://test.example"]) {
+        expect(build(base)).toBe(base + "/api/runner/v1/connect/run1");
+      }
+      for (const base of ["ws://u@host", "ws://host?a=b", "ws://host#x", "http://host"]) {
+        expect(() => build(base)).toThrow();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([
     "ws://paperclip.example.test",
     "wss://user@paperclip.example.test",

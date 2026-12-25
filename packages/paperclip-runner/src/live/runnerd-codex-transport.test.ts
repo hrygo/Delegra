@@ -6030,7 +6030,7 @@ describe("cold process admission budget", () => {
     expect(coldAdmissionTimeoutMs("acpx", "claude", false)).toBe(30_000);
   });
   it("bounds a cold OpenCode restore at 60 seconds", () => {
-    expect(coldAdmissionTimeoutMs("opencode", undefined, true)).toBe(60_000);
+    expect(coldAdmissionTimeoutMs("opencode", undefined, true)).toBe(150_000);
   });
   it("preserves live adoption and every other provider at 30 seconds", () => {
     expect(coldAdmissionTimeoutMs("acpx", "pi", false)).toBe(30_000);

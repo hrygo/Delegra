@@ -57,6 +57,7 @@ export interface EmployeeTokenExchangeResponse {
   token_type: "Bearer";
   issued_token_type: typeof ACCESS_TOKEN_TYPE;
   expires_in: number;
+  employee?: { issuer: string; subject: string; orgId: string };
   scope?: string;
 }
 
@@ -421,10 +422,11 @@ export function createEmployeeTokenExchangeService(options: EmployeeTokenExchang
         throw new EmployeeExpertsError("EXPERT_AUTH_REVOKED", "Employee access revoked.");
       }
       // Only the server selects the company, resource and permissions for this grant.
-      return issue({ org_id: cfg.orgId }, expectedResourceRoot, {
+      const ticket = await issue({ org_id: cfg.orgId }, expectedResourceRoot, {
         issuer: cfg.issuer, subject: profile.workNo, claimOrgId: cfg.orgId,
         profile: { ...profile, email: undefined }, exp: Math.floor(now() / 1000) + maxTtlSeconds,
       });
+      return { ...ticket, employee: { issuer: cfg.issuer, subject: profile.workNo, orgId: cfg.orgId } };
     }
     if (input.grant_type !== TOKEN_EXCHANGE_GRANT_TYPE) {
       throw new EmployeeExpertsError(
@@ -661,7 +663,8 @@ export function createProductionEmployeeTokenExchangeService(
 ): EmployeeTokenExchangeService {
   const env = opts?.env ?? process.env;
   const instanceId = opts?.instanceId?.trim() || resolvePaperclipInstanceId();
-  const allowedIssuers = (env.DELEGRA_IAM_ALLOWED_ISSUERS ?? "")
+  const ssoIssuer = env.DELEGRA_SSO_ISSUER?.trim();
+  const allowedIssuers = ssoIssuer ? [ssoIssuer] : (env.DELEGRA_IAM_ALLOWED_ISSUERS ?? "")
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
@@ -669,9 +672,10 @@ export function createProductionEmployeeTokenExchangeService(
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
-  const workNoClaim = env.DELEGRA_IAM_WORK_NO_CLAIM?.trim();
-  const provisionIssuer = env.DELEGRA_IAM_PROVISION_ISSUER?.trim();
-  const provisionOrg = env.DELEGRA_IAM_PROVISION_ORG_ID?.trim();
+  const workNoClaim = ssoIssuer ? "employeeNumber" : env.DELEGRA_IAM_WORK_NO_CLAIM?.trim();
+  const provisionIssuer = ssoIssuer || env.DELEGRA_IAM_PROVISION_ISSUER?.trim();
+  const companyId = env.DELEGRA_COMPANY_ID?.trim();
+  const provisionOrg = ssoIssuer ? companyId : companyId || env.DELEGRA_IAM_PROVISION_ORG_ID?.trim();
   // Never fall back to legacy subject-only membership lookup for an incomplete pilot.
   const pilotReady = !workNoClaim || (
     provisionIssuer && allowedIssuers.includes(provisionIssuer) && provisionOrg && expectedIamAudience.length > 0
@@ -688,15 +692,17 @@ export function createProductionEmployeeTokenExchangeService(
       .filter(Boolean),
   );
 
-  const endpoint = env.DELEGRA_IAM_USERINFO_URL?.trim();
-  const discovery = env.DELEGRA_IAM_DISCOVERY_URL?.trim();
+  const endpoint = ssoIssuer ? undefined : env.DELEGRA_IAM_USERINFO_URL?.trim();
+  const discovery = ssoIssuer
+    ? ssoIssuer.replace(/\/+$/, "") + "/.well-known/openid-configuration"
+    : env.DELEGRA_IAM_DISCOVERY_URL?.trim();
   const timeout = Number(env.DELEGRA_IAM_USERINFO_TIMEOUT_MS ?? 5000);
   const useUserInfo = Boolean(endpoint || discovery);
   const standard = createEmployeeTokenExchangeService({
     userInfo: useUserInfo && provisionIssuer && provisionOrg && allowedIssuers.includes(provisionIssuer)
       ? { issuer: provisionIssuer, orgId: provisionOrg, endpoint, discovery,
           workNoClaim: workNoClaim || "employeeNumber",
-          nameClaim: env.DELEGRA_IAM_USERINFO_NAME_CLAIM?.trim() || "displayName",
+          nameClaim: ssoIssuer ? "displayName" : env.DELEGRA_IAM_USERINFO_NAME_CLAIM?.trim() || "displayName",
           timeoutMs: Number.isInteger(timeout) && timeout > 0 && timeout <= 60000 ? timeout : 5000 }
       : undefined,
     instanceId,

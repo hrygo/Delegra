@@ -1,19 +1,24 @@
 # Employee sign-in with OIDC UserInfo
 
-Configure DELEGRA_IAM_PROVISION_ISSUER, include it in DELEGRA_IAM_ALLOWED_ISSUERS,
-and set DELEGRA_IAM_PROVISION_ORG_ID to the target company. Configure
-DELEGRA_IAM_USERINFO_URL or DELEGRA_IAM_DISCOVERY_URL. A fixed endpoint takes
-precedence. Discovery must return the configured issuer and a same-origin
-UserInfo endpoint. Use HTTPS or a controlled internal network for HTTP.
+For single-company deployments set DELEGRA_SSO_ISSUER to the exact OIDC issuer
+and DELEGRA_COMPANY_ID to the existing Delegra company UUID. Nacos reads the
+same company setting. Keep the existing employee signing key. Use HTTPS or
+a controlled internal network for HTTP.
 
-Setting either URL replaces JWT-based employee exchange for the instance.
-Coordinate the switch with Experts clients using employeeLogin, delegraBaseUrl
-and delegraOrgId. Check legacy subject bindings against employee numbers before
-switching. To roll back, remove both URLs and restore the original IAM settings
-and client configuration.
+POST /oauth/token-exchange accepts an employee_profile grant with subject_token.
+The server reads the issuer's /.well-known/openid-configuration anonymously,
+checks the issuer and calls the same-origin userinfo_endpoint with the bearer.
+It uses employeeNumber (string, preserving leading zeros) and displayName.
+No client-selected company, scope or identity is used for provisioning.
+The response adds employee { issuer, subject, orgId } to the standard ticket.
+The subject is the verified employee number. Never log credentials or profiles.
 
-The employee_profile grant accepts issuer, workNo, name and subject_token.
-The server checks the bearer with UserInfo before provisioning. Match the DSH
-mapping with DELEGRA_IAM_WORK_NO_CLAIM (employeeNumber) and
-DELEGRA_IAM_USERINFO_NAME_CLAIM (displayName). Employee numbers are strings.
-Do not log request bodies, credentials or UserInfo responses.
+Upgrade the server before Experts. Existing clients sending issuer, workNo and
+name must still match all three. New clients enable employeeLogin with
+delegraBaseUrl and can pin delegraOrgId to an expected company. Check existing
+issuer/subject bindings before switching. Restore the old client before rolling
+back the server.
+
+DELEGRA_SSO_ISSUER selects Discovery even when legacy URL and claim settings
+are present. A missing DELEGRA_COMPANY_ID disables this grant. Without the new
+issuer, previous DELEGRA_IAM_* UserInfo and JWT settings remain available.

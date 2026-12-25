@@ -9,6 +9,19 @@ import { errorHandler } from "../middleware/error-handler.js";
 import { createHttpLogger } from "../middleware/logger.js";
 
 describe("HTTP logger connector credential redaction", () => {
+  it.each([200, 401])("omits the employee exchange payload for HTTP %i", async (status) => {
+    const chunks: string[] = [];
+    const stream = new Writable({ write(chunk, _encoding, callback) { chunks.push(chunk.toString()); callback(); } });
+    const app = express();
+    app.use(express.json());
+    app.use(createHttpLogger(pino({ redact: [...HTTP_LOG_REDACT_PATHS] }, stream)));
+    app.post("/oauth/token-exchange", (_req, res) => { res.sendStatus(status); });
+    await request(app).post("/oauth/token-exchange/?source=test").send({
+      name: "name-canary", workNo: "number-canary", subject_token: "token-canary",
+    }).expect(status);
+    expect(chunks.join("")).toContain("token-exchange");
+    expect(chunks.join("")).not.toContain("canary");
+  });
   it.each([
     ["inside the credentialValues envelope", {
       galleryKey: "tailscale",

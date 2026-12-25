@@ -1,4 +1,6 @@
 export const HTTP_LOG_REDACT_PATHS = [
+  "reqBody.subject_token",
+  "req.body.subject_token",
   "req.headers.authorization",
   'req.headers["x-paperclip-source-run-token"]',
   "res.headers.location",

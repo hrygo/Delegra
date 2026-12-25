@@ -1,7 +1,16 @@
 import { describe, it, expect } from "vitest";
 import { parseKubernetesProviderConfig } from "../../src/types.js";
+import { workspaceClass } from "../../src/workspace-storage.js";
 
 describe("kubernetesProviderConfigSchema", () => {
+  it("prefers explicit workspace storage over namespace defaults and rejects invalid names", () => {
+    const classes = { sandbox: "msp-sc-test" };
+    const cfg = parseKubernetesProviderConfig({ inCluster: true, workspaceStorageClassName: "fast.ssd" });
+    expect(workspaceClass("sandbox", cfg.workspaceStorageClassName, classes)).toBe("fast.ssd");
+    expect(workspaceClass("sandbox", undefined, classes)).toBe("msp-sc-test");
+    expect(workspaceClass("other", undefined, classes)).toBeUndefined();
+    expect(() => parseKubernetesProviderConfig({ inCluster: true, workspaceStorageClassName: "bad/path" })).toThrow();
+  });
   it("accepts inCluster=true with no kubeconfig and sets safe defaults", () => {
     const parsed = parseKubernetesProviderConfig({ inCluster: true });
     expect(parsed.inCluster).toBe(true);

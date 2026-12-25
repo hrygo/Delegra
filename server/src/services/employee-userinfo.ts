@@ -56,7 +56,8 @@ export async function verifyEmployeeProfile(config: UserInfoConfig, input: {
   issuer?: string; workNo?: string; name?: string; subject_token?: string;
 }) {
   const token = input.subject_token;
-  if (input.issuer !== config.issuer || !input.workNo?.trim() || !input.name?.trim() ||
+  const legacy = input.issuer !== undefined || input.workNo !== undefined || input.name !== undefined;
+  if ((legacy && (input.issuer !== config.issuer || !input.workNo?.trim() || !input.name?.trim())) ||
       !token || /\s/.test(token)) rejectUserInfo();
   const signal = AbortSignal.timeout(config.timeoutMs);
   let target: URL;
@@ -67,14 +68,15 @@ export async function verifyEmployeeProfile(config: UserInfoConfig, input: {
     if (discovery.issuer !== config.issuer) userInfoUnavailable();
     target = userInfoUrl(discovery.userinfo_endpoint);
     // Cross-origin installations must pin the UserInfo URL in server configuration.
-    if (target.origin !== userInfoUrl(config.issuer).origin) userInfoUnavailable();
+    if (target.search || target.origin !== userInfoUrl(config.issuer).origin) userInfoUnavailable();
   }
   const body = await readUserInfoJson(target, signal, token);
   const number = body[config.workNoClaim];
   const display = body[config.nameClaim];
   if ((body.iss !== undefined && body.iss !== config.issuer) ||
       typeof number !== "string" || typeof display !== "string" ||
-      number.trim() !== input.workNo.trim() || display.trim() !== input.name.trim() ||
+      !display.trim() ||
+      (legacy && (number.trim() !== input.workNo?.trim() || display.trim() !== input.name?.trim())) ||
       !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(number.trim()) ||
       display.trim().length > 128 || /\p{Cc}/u.test(display.trim())) rejectUserInfo();
   return { workNo: number.trim(), name: display.trim() };

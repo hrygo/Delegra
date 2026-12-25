@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { workspaceClass } from "./workspace-storage.js";
 import { definePlugin } from "@paperclipai/plugin-sdk";
 import type {
   PluginEnvironmentAcquireLeaseParams,
@@ -702,6 +703,7 @@ const plugin = definePlugin({
           namespace,
           sandboxName: jobName,
           retainWorkspace: effectiveAdapterType === "paperclip_runner",
+          workspaceStorageClassName: workspaceClass(namespace, config.workspaceStorageClassName),
           adapterType: effectiveAdapterType,
           image: resolvedImage.image,
           envSecretName: secretName,

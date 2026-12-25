@@ -18,7 +18,8 @@ export interface NacosPackage {
 }
 
 export function nacosSkills(companyId: string, env = process.env, selected?: unknown) {
-  if (!env.DELEGRA_NACOS_URL || companyId !== env.DELEGRA_NACOS_COMPANY_ID) return null;
+  const configuredCompany = env.DELEGRA_COMPANY_ID?.trim() || env.DELEGRA_NACOS_COMPANY_ID?.trim();
+  if (!env.DELEGRA_NACOS_URL || !configuredCompany || companyId !== configuredCompany) return null;
   if (selected !== undefined && (typeof selected !== "string" || !identifier.test(selected))) {
     throw badRequest("Invalid Nacos namespace");
   }
