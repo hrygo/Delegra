@@ -99,6 +99,12 @@ describe("Kubernetes plugin production wiring", () => {
     expect(missingProxy.ok).toBe(false);
     expect(missingProxy.errors?.[0]).toMatch(/gatewayProxyUrl/);
 
+    const zeroTrustOff = await plugin.definition.onEnvironmentValidateConfig!({
+      driverKey: "kubernetes",
+      config: { inCluster: true, expertZeroTrust: { enabled: false, gatewayProxyUrl: "" } },
+    });
+    expect(zeroTrustOff.ok).toBe(true);
+
     const missingPool = await plugin.definition.onEnvironmentValidateConfig!({
       driverKey: "kubernetes",
       config: { inCluster: true, warmPool: { enabled: true } },
@@ -408,5 +414,53 @@ describe("Kubernetes plugin production wiring", () => {
         targetPath: "/run/delegra-auth/lease-token",
       }),
     );
+  });
+
+  it("keeps zero-trust off by default: direct Secret without proxy URL or session token", async () => {
+    const createSecret = vi.fn().mockResolvedValue({});
+    h.clients = makeBaseClients({
+      core: {
+        ...(makeBaseClients().core as Record<string, unknown>),
+        createNamespacedSecret: createSecret,
+      },
+      custom: {
+        ...(makeBaseClients().custom as Record<string, unknown>),
+        createNamespacedCustomObject: vi.fn().mockResolvedValue({ metadata: { uid: "uid-direct" } }),
+        getNamespacedCustomObject: vi.fn().mockResolvedValue({
+          metadata: { generation: 1 },
+          status: {
+            podName: "pc-direct-pod",
+            conditions: [{ type: "Ready", status: "True", observedGeneration: 1 }],
+          },
+        }),
+      },
+    });
+
+    const lease = await plugin.definition.onEnvironmentAcquireLease!({
+      driverKey: "kubernetes",
+      companyId: "acme",
+      environmentId: "env-1",
+      runId: "run-direct-cold",
+      config: {
+        inCluster: true,
+        egressMode: "cilium",
+        sandboxApiVersion: "agents.x-k8s.io/v1beta1",
+        expertZeroTrust: { enabled: false, gatewayProxyUrl: "http://delegra-gateway-proxy.paperclip.svc.cluster.local:8080" },
+      },
+      runGeneration: 3,
+      proxySessionToken: "should-be-ignored",
+    } as never);
+
+    expect(lease.metadata).toEqual(expect.objectContaining({ zeroTrustMode: false }));
+    const body = createSecret.mock.calls[0]?.[0]?.body as {
+      metadata?: { labels?: Record<string, string> };
+      stringData?: Record<string, string>;
+    } | undefined;
+    expect(body).toBeDefined();
+    expect(body!.metadata?.labels?.["paperclip.io/secret-scope"]).toBeUndefined();
+    expect(body!.stringData).toEqual(expect.objectContaining({ BOOTSTRAP_TOKEN: expect.any(String) }));
+    expect(body!.stringData?.DELEGRA_GATEWAY_PROXY_URL).toBeUndefined();
+    expect(body!.stringData?.PROXY_SESSION_TOKEN).toBeUndefined();
+    expect(h.deliverLeaseTokenViaStdin).not.toHaveBeenCalled();
   });
 });

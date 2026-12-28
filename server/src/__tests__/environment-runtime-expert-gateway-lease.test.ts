@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { readExpertGatewayLeaseForRun } from "../services/environment-runtime.js";
+import {
+  readExpertGatewayLeaseForEnvironment,
+  readExpertGatewayLeaseForRun,
+} from "../services/environment-runtime.js";
 
 function fakeDb(rows: unknown[]) {
   return {
@@ -56,5 +59,35 @@ describe("readExpertGatewayLeaseForRun", () => {
     } as never;
     await expect(readExpertGatewayLeaseForRun(explodingDb, null)).resolves.toBeNull();
     await expect(readExpertGatewayLeaseForRun(explodingDb, undefined)).resolves.toBeNull();
+  });
+});
+
+describe("readExpertGatewayLeaseForEnvironment", () => {
+  it("skips the lease lookup entirely when zero-trust is off or absent", async () => {
+    const explodingDb = {
+      select: () => {
+        throw new Error("should not read the gateway lease when zero-trust is off");
+      },
+    } as never;
+    await expect(readExpertGatewayLeaseForEnvironment(
+      explodingDb, "run-1", { expertZeroTrust: { enabled: false } },
+    )).resolves.toBeNull();
+    await expect(readExpertGatewayLeaseForEnvironment(explodingDb, "run-1", {})).resolves.toBeNull();
+  });
+
+  it("reads the lease when the environment enables zero-trust", async () => {
+    const db = fakeDb([{
+      contextSnapshot: {
+        expertGatewayProxySessionToken: "session-token-1",
+        expertGatewayRunGeneration: 2,
+      },
+    }]);
+    await expect(readExpertGatewayLeaseForEnvironment(
+      db, "run-1", { expertZeroTrust: { enabled: true, gatewayProxyUrl: "http://proxy.test" } },
+    )).resolves.toEqual({ sessionToken: "session-token-1", runGeneration: 2 });
+
+    await expect(readExpertGatewayLeaseForEnvironment(
+      fakeDb([{ contextSnapshot: { prompt: "hi" } }]), "run-1", { expertZeroTrust: { enabled: true } },
+    )).resolves.toBeNull();
   });
 });

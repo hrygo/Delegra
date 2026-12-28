@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Copy, RefreshCw } from "lucide-react";
 import { environmentNamespace, namespaceFields, usesExpertSandbox, expertImages, expertSandboxErrors, sandboxRecord, setExpertImage } from "@paperclipai/shared";
@@ -122,6 +122,9 @@ export function ExpertSandboxFields({ config, company, onChange }: {
   const update = (patch: Config) => onChange({ ...config, ...patch });
   const resource = sandboxRecord(config.defaultResources);
   const zero = sandboxRecord(config.expertZeroTrust);
+  const zeroTrustOn = zero.enabled === true;
+  const [zeroTrustOpen, setZeroTrustOpen] = useState(zeroTrustOn);
+  useEffect(() => { if (zeroTrustOn) setZeroTrustOpen(true); }, [zeroTrustOn]);
   const warm = sandboxRecord(config.warmPool);
   function select(label: string, key: string, choices: string[]) {
     return <label>{label}<select className={control} value={String(config[key] ?? "")}
@@ -163,14 +166,29 @@ export function ExpertSandboxFields({ config, company, onChange }: {
       {select("Runner 生命周期", "runnerLifecycleMode", ["per_turn"])}
       {flag("租约复用", config.reuseLease, v => update({ reuseLease: v }))}
       {flag("预热池", warm.enabled, v => update({ warmPool: { ...warm, enabled: v } }))}
-      {flag("专家隔离", zero.enabled, v => update({ expertZeroTrust: { ...zero, enabled: v } }))}
-      <label>代理命名空间<input className={control} value={String(zero.gatewayProxyNamespace ?? "")}
-        onChange={e=>update({expertZeroTrust:{...zero,gatewayProxyNamespace:e.target.value}})}/></label>
-      <label>代理端口<input className={control} type="number" min={1} max={65535} value={String(zero.gatewayProxyPort ?? "")}
-        onChange={e=>update({expertZeroTrust:{...zero,gatewayProxyPort:Number(e.target.value)}})}/></label>
-      <label>隔离代理地址<input className={control} value={String(zero.gatewayProxyUrl ?? "")}
-        onChange={e => update({ expertZeroTrust: { ...zero, gatewayProxyUrl: e.target.value } })}/></label>
     </div>
+    <details open={zeroTrustOpen} onToggle={e => setZeroTrustOpen(e.currentTarget.open)}
+      className="rounded-md border p-3">
+      <summary className="cursor-pointer text-sm font-medium">
+        零信任代理（可选）· {zeroTrustOn ? "已开启" : "关闭"}
+      </summary>
+      <div className="mt-3 space-y-3">
+        <p className="text-xs text-muted-foreground">默认关闭，模型请求直连；开启后模型请求经集群零信任网关代理转发。</p>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={zeroTrustOn}
+            onChange={e => update({ expertZeroTrust: { ...zero, enabled: e.target.checked } })}/>
+          启用零信任代理
+        </label>
+        {zeroTrustOn && <div className={group}>
+          <label>代理命名空间<input className={control} value={String(zero.gatewayProxyNamespace ?? "")}
+            onChange={e=>update({expertZeroTrust:{...zero,gatewayProxyNamespace:e.target.value}})}/></label>
+          <label>代理端口<input className={control} type="number" min={1} max={65535} value={String(zero.gatewayProxyPort ?? "")}
+            onChange={e=>update({expertZeroTrust:{...zero,gatewayProxyPort:Number(e.target.value)}})}/></label>
+          <label>隔离代理地址<input className={control} placeholder="http://" value={String(zero.gatewayProxyUrl ?? "")}
+            onChange={e => update({ expertZeroTrust: { ...zero, gatewayProxyUrl: e.target.value } })}/></label>
+        </div>}
+      </div>
+    </details>
     <h3 className="font-medium">工作区与资源</h3>
     <div className={group}>
       <label>StorageClass<input className={control} list="expert-storage-classes" value={String(config.workspaceStorageClassName ?? "")}

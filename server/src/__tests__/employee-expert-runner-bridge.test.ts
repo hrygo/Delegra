@@ -4,10 +4,11 @@ import { createInMemoryEmployeeExpertsStore } from "../services/employee-experts
 import { createEmployeeExpertDispatchWorker } from "../services/employee-expert-dispatch-worker.js";
 import {
   createEmployeeExpertRunnerBridge,
+  createPgEmployeeExpertRunnerBridge,
   type PrivateHeartbeatRunLaunchInput,
 } from "../services/employee-expert-runner-bridge.js";
 import { DELEGRA_READONLY_REFS_DIR } from "../services/employee-expert-context-assembler.js";
-import { deriveExpertNativeIssueUuidV5 } from "../services/employee-expert-isolation.js";
+import { deriveExpertNativeIssueUuidV5, createEmployeeExpertIsolationBinding } from "../services/employee-expert-isolation.js";
 import {
   filterPrivateEmployeeExpertRunsFromRecords,
   isPrivateEmployeeExpertEventVisibleToActor,
@@ -641,6 +642,105 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
     expect(revokedGatewayRuns).toEqual([{ runId: launch.runId, reason: "expired" }]);
   });
 
+  it("passes the run's pinned environment to the gateway lease decision and writes no credentials when it returns null", async () => {
+    const store = createInMemoryEmployeeExpertsStore();
+    const launchedRuns: Array<{ runId: string; input: PrivateHeartbeatRunLaunchInput }> = [];
+    const leaseCalls: Array<{ runId: string; environmentId?: string }> = [];
+    const binding = createEmployeeExpertIsolationBinding({
+      environmentId: "env-direct-1",
+      environmentConfig: {
+        provider: "kubernetes", backend: "sandbox-cr", runnerLifecycleMode: "per_turn",
+        reuseLease: false, sandboxApiVersion: "agents.x-k8s.io/v1alpha1",
+        warmPool: { enabled: false }, expertZeroTrust: { enabled: false },
+      },
+      provider: {
+        pluginId: "plugin-k8s-1",
+        pluginKey: "paperclip.kubernetes-sandbox-provider",
+        pluginVersion: "1.0.0",
+        manifestDigest: "a".repeat(64),
+        driverKey: "kubernetes",
+        perTaskIsolation: true,
+        reusableLeases: false,
+        supportedMethods: ["environmentAcquireLease", "environmentReleaseLease", "environmentDestroyLease"],
+      },
+    });
+    const service = createEmployeeExpertsService({
+      store,
+      verifyCredential: (tok) => (tok === "tok_alice" ? OWNER_CRED : null),
+      resolveIsolationBinding: async () => binding,
+      now: FIXED_NOW,
+      listOrgExperts: async () => ({
+        catalogVersion: "cv_1",
+        completeness: "complete",
+        items: [{
+          expertId: EXPERT_ID,
+          displayName: "K8s Architect",
+          disambiguation: null,
+          summary: { disclosureState: "available", responsibility: null, capabilities: [], toolScope: [], updatedAt: null },
+          access: { readable: true, callableInOrg: true, callableReason: "granted", authContinuityDigest: "sha256:abc" },
+          availability: { acceptingTasks: "accepting", reason: null },
+        }],
+      }),
+      checkSessionScope: async ({ expertIds }) => ({
+        scopeVerified: true,
+        results: expertIds.map((expertId) => ({
+          expertId,
+          callableInScope: true,
+          callableReason: "granted",
+          acceptingTasks: "accepting",
+          authContinuityDigest: "sha256:abc",
+        })),
+      }),
+    });
+    const bridge = createEmployeeExpertRunnerBridge({
+      store,
+      now: FIXED_NOW,
+      loadExpertProfile: async ({ orgId, expertId, delegationScope }) => ({
+        adapterType: "paperclip_runner",
+        harnessSupportsResume: true,
+        profile: { orgId, expertId, delegationScope },
+      }),
+      loadTaskSessionParams: async () => null,
+      ensurePrivateNativeIssue: async () => undefined,
+      launchPrivateHeartbeatRun: async (input) => {
+        const runId = input.runId ?? "run_fallback";
+        launchedRuns.push({ runId, input });
+        return { runId };
+      },
+      cancelHeartbeatRun: async () => undefined,
+      acquireGatewayLease: (input) => {
+        leaseCalls.push({ runId: input.runId, environmentId: input.environmentId });
+        return null;
+      },
+    });
+    const worker = createEmployeeExpertDispatchWorker({
+      store,
+      now: FIXED_NOW,
+      resolveIsolationBinding: async () => binding,
+      dispatchRun: bridge.dispatchRun,
+      onCancelRun: bridge.onCancelRun,
+    });
+
+    await service.createTask({
+      bearerToken: "tok_alice",
+      orgId: ORG_ID,
+      expertId: EXPERT_ID,
+      delegationScope: DELEGATION_SCOPE,
+      requestId: "req-gateway-off-1",
+      taskText: "Inspect the cluster topology.",
+      payloadDigest: "sha256:gateway-off-1",
+    });
+    await worker.pollOnce();
+
+    expect(launchedRuns).toHaveLength(1);
+    expect(leaseCalls).toHaveLength(1);
+    expect(leaseCalls[0]!.environmentId).toBe("env-direct-1");
+    const snapshot = launchedRuns[0]!.input.contextSnapshot;
+    expect(snapshot).not.toHaveProperty("expertGatewayProxySessionToken");
+    expect(snapshot).not.toHaveProperty("expertGatewayLeaseExpiresAt");
+    expect(snapshot).not.toHaveProperty("expertGatewayRunGeneration");
+  });
+
   it("revokes the gateway lease when the private heartbeat insert fails", async () => {
     const store = createInMemoryEmployeeExpertsStore();
     const revokedGatewayRuns: Array<{ runId: string; reason: string }> = [];
@@ -766,5 +866,58 @@ describe("Stage B3-3: end-to-end employee expert runner bridge + ACL isolation",
       nativeIssueId: "native_issue_y",
     })).rejects.toThrow("gateway revoke failed");
     expect(revokeFailures).toEqual(["cancel"]);
+  });
+});
+
+describe("Pg employee expert runner bridge zero-trust revocation gate", () => {
+  function fakeDb(rows: unknown[]) {
+    return {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => rows,
+          }),
+        }),
+      }),
+    } as never;
+  }
+
+  async function cancelWithSnapshotRows(rows: unknown[]) {
+    const revokeRun = vi.fn(async () => true);
+    const cancelRun = vi.fn(async () => undefined);
+    const bridge = createPgEmployeeExpertRunnerBridge({
+      db: fakeDb(rows),
+      store: {} as never,
+      heartbeat: {
+        cancelRun,
+        resumeQueuedRunsForAgent: vi.fn(async () => undefined),
+      },
+      expertGatewayAuthz: { revokeRun } as never,
+      acquireGatewayLease: () => null,
+    });
+    await bridge.onCancelRun({
+      task: { runId: "run-cancel-1" } as never,
+      intent: { kind: "cancel" } as never,
+      nativeIssueId: "native_issue_cancel",
+    });
+    expect(cancelRun).toHaveBeenCalledWith("run-cancel-1", "Employee expert task cancelled");
+    return revokeRun;
+  }
+
+  it("revokes when the persisted run snapshot carries a gateway session token", async () => {
+    const revokeRun = await cancelWithSnapshotRows([{
+      contextSnapshot: { expertGatewayProxySessionToken: "tok-1", expertGatewayRunGeneration: 1 },
+    }]);
+    expect(revokeRun).toHaveBeenCalledExactlyOnceWith("run-cancel-1", "cancelled", { notifyMissingLease: true });
+  });
+
+  it("skips revocation and proxy notification when the persisted run has no gateway token", async () => {
+    const revokeRun = await cancelWithSnapshotRows([{ contextSnapshot: { prompt: "direct run" } }]);
+    expect(revokeRun).not.toHaveBeenCalled();
+  });
+
+  it("still revokes when the run row does not exist yet (dispatch failure rollback)", async () => {
+    const revokeRun = await cancelWithSnapshotRows([]);
+    expect(revokeRun).toHaveBeenCalledExactlyOnceWith("run-cancel-1", "cancelled", { notifyMissingLease: true });
   });
 });

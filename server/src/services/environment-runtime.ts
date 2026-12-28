@@ -59,7 +59,7 @@ import type {
   SandboxEnvironmentConfig,
   SandboxProviderCapabilities,
 } from "@paperclipai/shared";
-import { resolveDeclaredSandboxCapabilities } from "@paperclipai/shared";
+import { expertZeroTrustEnabled, resolveDeclaredSandboxCapabilities } from "@paperclipai/shared";
 import type { EffectiveExecutionCapabilities } from "@paperclipai/adapter-utils/execution-target";
 import { MAX_SANDBOX_SYNC_TIMEOUT_MS } from "@paperclipai/adapter-utils/sandbox-managed-runtime";
 import type { RunnerIngressEndpoint } from "@paperclipai/adapter-utils/runner-connectivity";
@@ -1196,6 +1196,19 @@ export async function readExpertGatewayLeaseForRun(
   return { sessionToken, runGeneration };
 }
 
+/**
+ * Reads the gateway lease only when this run's actual environment opted into
+ * zero-trust. Closed environments skip the lease lookup entirely.
+ */
+export async function readExpertGatewayLeaseForEnvironment(
+  db: Db,
+  heartbeatRunId: string | null | undefined,
+  environmentConfig: Record<string, unknown>,
+): Promise<ExpertGatewayLeaseSnapshot | null> {
+  if (!expertZeroTrustEnabled(environmentConfig)) return null;
+  return readExpertGatewayLeaseForRun(db, heartbeatRunId);
+}
+
 function createLocalEnvironmentDriver(db: Db): EnvironmentRuntimeDriver {
   const environmentsSvc = environmentService(db);
 
@@ -2094,7 +2107,11 @@ function createSandboxEnvironmentDriver(
             });
           }
         }
-        const expertGatewayLease = await readExpertGatewayLeaseForRun(db, input.heartbeatRunId);
+        // Only forward proxy credentials to an environment that opted into
+        // zero-trust; otherwise the plugin uses the direct model path.
+        const expertGatewayLease = await readExpertGatewayLeaseForEnvironment(
+          db, input.heartbeatRunId, workerConfig,
+        );
         const acquiredLease = providerLease ?? await createOwnedSandbox(db, {
           companyId: input.companyId, environmentId: input.environment.id,
           heartbeatRunId: input.heartbeatRunId, issueId: input.issueId, executionWorkspaceId: input.executionWorkspaceId,
@@ -3725,7 +3742,9 @@ function createPluginEnvironmentDriver(
           resumed = undefined;
         }
       }
-      const expertGatewayLease = await readExpertGatewayLeaseForRun(db, input.heartbeatRunId);
+      const expertGatewayLease = await readExpertGatewayLeaseForEnvironment(
+        db, input.heartbeatRunId, parsed.config.driverConfig,
+      );
       const providerLease = resumed ?? await createOwnedSandbox(db, {
         companyId: input.companyId, environmentId: input.environment.id, heartbeatRunId: input.heartbeatRunId,
         issueId: input.issueId, executionWorkspaceId: input.executionWorkspaceId,

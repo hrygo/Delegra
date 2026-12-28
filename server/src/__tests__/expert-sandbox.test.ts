@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expertSandboxErrors, setExpertImage, usesExpertSandbox, expertIsolationErrors } from "@paperclipai/shared";
+import { expertSandboxErrors, setExpertImage, usesExpertSandbox, expertIsolationErrors, expertZeroTrustEnabled } from "@paperclipai/shared";
 import { expertSandboxStatus } from "../services/expert-sandbox-status.js";
 import { environmentNamespace, namespaceFields, newOpenCodeSandbox } from "@paperclipai/shared";
 
@@ -42,6 +42,32 @@ describe("expert sandbox administration", () => {
   it("rejects mutable tags and missing allowlist entries", () => {
     expect(expertSandboxErrors(setExpertImage(config, "repo:latest"))).toHaveLength(2);
     expect(expertSandboxErrors({ ...setExpertImage(config, image), imageAllowList: [] })).toHaveLength(2);
+  });
+  it("defaults zero-trust off and needs no gateway address when disabled", () => {
+    const created = setExpertImage(newOpenCodeSandbox({
+      ...namespaceFields("lab-zt-off"), workspaceStorageClassName: "fast",
+    }), image);
+    expect(created.expertZeroTrust).toMatchObject({ enabled: false });
+    expect(expertZeroTrustEnabled(created)).toBe(false);
+    expect(expertSandboxErrors(created)).toEqual([]);
+    expect(expertSandboxErrors({ ...created, expertZeroTrust: undefined })).toEqual([]);
+    // Other isolation checks still apply when zero-trust is off.
+    expect(expertIsolationErrors({ ...created, warmPool: { enabled: true } })).toContain("请关闭预热池");
+    expect(expertIsolationErrors({ ...created, backend: "job" })).toContain("执行后端需选择 sandbox-cr");
+    expect(expertSandboxErrors({ ...created, imageAllowList: [] })).toHaveLength(2);
+  });
+  it("still requires a valid gateway address when zero-trust is enabled", () => {
+    const trusted = setExpertImage({
+      ...config, ...namespaceFields("lab-zt"), backend: "sandbox-cr", sandboxApiVersion: "agents.x-k8s.io/v1alpha1",
+    }, image);
+    expect(expertZeroTrustEnabled(trusted)).toBe(true);
+    expect(expertSandboxErrors({ ...trusted, expertZeroTrust: { enabled: true, gatewayProxyUrl: "" } }))
+      .toContain("隔离服务地址需为有效的 HTTP 或 HTTPS URL");
+    expect(expertSandboxErrors({ ...trusted, expertZeroTrust: { enabled: true, gatewayProxyUrl: "not-a-url" } }))
+      .toContain("隔离服务地址需为有效的 HTTP 或 HTTPS URL");
+    expect(expertSandboxErrors({ ...trusted, expertZeroTrust: { enabled: false, gatewayProxyUrl: "" } })).toEqual([]);
+    expect(expertSandboxErrors({ ...trusted, expertZeroTrust: { enabled: true, gatewayProxyUrl: "  http://proxy.test  " } })).toEqual([]);
+    expect(expertSandboxErrors(trusted)).toEqual([]);
   });
   it("reports unknown on RBAC denial", async () => {
     const status = await expertSandboxStatus("sandbox", async () => { throw Error("denied"); });

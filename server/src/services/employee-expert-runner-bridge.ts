@@ -43,6 +43,8 @@ export interface AcquireExpertGatewayLeaseInput {
   task: EmployeeExpertTaskRecord;
   runId: string;
   runGeneration: number;
+  /** The environment this run is bound to; used to decide zero-trust eligibility. */
+  environmentId?: string;
 }
 
 export interface ExpertGatewayLeaseGrant {
@@ -315,6 +317,7 @@ export function createEmployeeExpertRunnerBridge(deps: EmployeeExpertRunnerBridg
         task,
         runId: plannedRunId,
         runGeneration: intent.runGeneration,
+        ...(request.isolationBinding ? { environmentId: request.isolationBinding.environmentId } : {}),
       });
       if (lease) {
         // One-time token is delivered to the sandbox Secret/tmpfs by the
@@ -676,7 +679,36 @@ export function createPgEmployeeExpertRunnerBridge(deps: {
     },
     acquireGatewayLease: deps.acquireGatewayLease,
     revokeGatewayRun: deps.expertGatewayAuthz
-      ? (runId, reason) => deps.expertGatewayAuthz!.revokeRun(runId, reason, { notifyMissingLease: true })
+      ? async (runId, reason) => {
+          if (!(await runCarriesExpertGatewayLease(deps.db, runId))) return false;
+          return deps.expertGatewayAuthz!.revokeRun(runId, reason, { notifyMissingLease: true });
+        }
       : undefined,
   });
+}
+
+/**
+ * Zero-trust gateway leases are written onto a run's context snapshot when
+ * issued. Runs that exist without one (zero-trust disabled) never touch the
+ * proxy revocation channel. A run row that does not exist yet (dispatch
+ * failure rollback) must still be revoked: the lease is issued before the row
+ * is inserted.
+ */
+async function runCarriesExpertGatewayLease(db: Db, runId: string): Promise<boolean> {
+  try {
+    const [row] = await db
+      .select({ contextSnapshot: heartbeatRuns.contextSnapshot })
+      .from(heartbeatRuns)
+      .where(eq(heartbeatRuns.id, runId))
+      .limit(1);
+    // No persisted run snapshot to prove absence: keep the original revoke path.
+    if (!row) return true;
+    const snapshot = row.contextSnapshot;
+    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return false;
+    const token = (snapshot as Record<string, unknown>).expertGatewayProxySessionToken;
+    return typeof token === "string" && token.trim().length > 0;
+  } catch {
+    // If the snapshot cannot be read, fall through to revocation as before.
+    return true;
+  }
 }

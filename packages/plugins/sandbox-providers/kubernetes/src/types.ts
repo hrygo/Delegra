@@ -56,10 +56,21 @@ export const kubernetesProviderConfigSchema = z
     expertZeroTrust: z
       .object({
         enabled: z.boolean().default(false),
-        gatewayProxyUrl: z.string().url().optional(),
+        gatewayProxyUrl: z.string().trim().optional(),
         gatewayProxyNamespace: z.string().min(1).default("paperclip"),
         gatewayProxyPort: z.number().int().positive().default(8443),
         leaseTokenPath: z.string().min(1).default("/run/delegra-auth/lease-token"),
+      })
+      .superRefine((zeroTrust, ctx) => {
+        if (!zeroTrust.enabled) return;
+        const url = zeroTrust.gatewayProxyUrl?.trim() ?? "";
+        if (!/^https?:\/\//.test(url) || !URL.canParse(url)) {
+          ctx.addIssue({
+            code: "custom",
+            message: "expertZeroTrust.enabled requires expertZeroTrust.gatewayProxyUrl to be a valid HTTP or HTTPS URL.",
+            path: ["gatewayProxyUrl"],
+          });
+        }
       })
       .optional(),
     capacityAdmission: z

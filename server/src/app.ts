@@ -37,8 +37,8 @@ import { resolvePluginSandboxProviderDriverByKey } from "./services/plugin-envir
 import { createEmployeeExpertDispatchWorker } from "./services/employee-expert-dispatch-worker.js";
 import {
   createPgEmployeeExpertRunnerBridge,
-  type AcquireExpertGatewayLeaseInput,
 } from "./services/employee-expert-runner-bridge.js";
+import { createExpertGatewayLeaseAcquirer } from "./services/employee-expert-gateway-lease.js";
 import { connectionEventWakeRoutes } from "./routes/connection-event-wake.js";
 import { registerGitHubReviewProjectionWork } from "./services/chat-channels/github/review-projection-work.js";
 import { finishServiceShutdown } from "./shutdown.js";
@@ -856,39 +856,13 @@ export async function createApp(
     return headers;
   })();
   const expertGatewayLeaseEnabled = Object.keys(expertGatewayUpstreamHeaders).length > 0;
-  const acquireExpertGatewayLease = async (input: AcquireExpertGatewayLeaseInput) => {
-    if (!expertGatewayLeaseEnabled) return null;
-    let agentModel = "";
-    try {
-      const [agent] = await db
-        .select({ adapterConfig: agents.adapterConfig })
-        .from(agents)
-        .where(and(eq(agents.companyId, input.task.orgId), eq(agents.id, input.task.expertId)))
-        .limit(1);
-      const configured = agent?.adapterConfig.model ?? agent?.adapterConfig.modelId;
-      if (typeof configured === "string" && configured.trim()) agentModel = configured.trim();
-    } catch (error) {
-      logger.warn(
-        { err: error instanceof Error ? error.message : String(error), expertId: input.task.expertId },
-        "failed to read expert model for gateway lease; falling back to wildcard model scope",
-      );
-    }
-    const allowedModels = expertGatewayAllowedModels.length > 0
-      ? expertGatewayAllowedModels
-      : agentModel ? [agentModel] : ["*"];
-    const lease = await expertGatewayAuthz.issueLease({
-      runId: input.runId,
-      runGeneration: input.runGeneration,
-      agentId: input.task.expertId,
-      companyId: input.task.orgId,
-      userId: input.task.responsibleUserId,
-      allowedModels,
-      wireApi: "responses",
-      resolveUpstreamHeaders: () =>
-        Object.keys(expertGatewayUpstreamHeaders).length > 0 ? expertGatewayUpstreamHeaders : null,
-    });
-    return { sessionToken: lease.sessionToken, leaseExpiresAt: lease.leaseExpiresAt };
-  };
+  const acquireExpertGatewayLease = createExpertGatewayLeaseAcquirer({
+    db,
+    leaseEnabled: expertGatewayLeaseEnabled,
+    allowedModels: expertGatewayAllowedModels,
+    upstreamHeaders: expertGatewayUpstreamHeaders,
+    issueLease: (input) => expertGatewayAuthz.issueLease(input),
+  });
   const employeeExpertRunnerBridge = createPgEmployeeExpertRunnerBridge({
     db,
     store: employeeExpertsStore,

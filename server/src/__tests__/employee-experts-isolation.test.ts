@@ -414,7 +414,10 @@ describe("Delegra #96: per-task runner isolation, runGeneration fencing, read-on
     expect(isVerifiedKubernetesEmployeeExpertEnvironment({ ...environment, runnerLifecycleMode: "warm" })).toBe(false);
     expect(isVerifiedKubernetesEmployeeExpertEnvironment({ ...environment, reuseLease: true })).toBe(false);
     expect(isVerifiedKubernetesEmployeeExpertEnvironment({ ...environment, warmPool: { enabled: true } })).toBe(false);
-    expect(isVerifiedKubernetesEmployeeExpertEnvironment({ ...environment, expertZeroTrust: { enabled: false } })).toBe(false);
+    // Zero-trust is an optional switch; isolation stays verified when it is off or absent.
+    expect(isVerifiedKubernetesEmployeeExpertEnvironment({ ...environment, expertZeroTrust: { enabled: false } })).toBe(true);
+    expect(isVerifiedKubernetesEmployeeExpertEnvironment({ ...environment, expertZeroTrust: undefined })).toBe(true);
+    expect(isVerifiedKubernetesEmployeeExpertEnvironment({ ...environment, warmPool: { enabled: true }, expertZeroTrust: { enabled: false } })).toBe(false);
 
     const provider = {
       pluginKey: "paperclip.kubernetes-sandbox-provider",

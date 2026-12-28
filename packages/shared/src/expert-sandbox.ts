@@ -23,6 +23,10 @@ export function namespaceFields(name: string) {
   return {namespacePrefix: name.slice(0, split), companySlug: name.slice(split)};
 }
 
+export function expertZeroTrustEnabled(config: Config): boolean {
+  return sandboxRecord(config.expertZeroTrust).enabled === true;
+}
+
 export function newOpenCodeSandbox(defaults: Config = {}): Config {
   return {
     adapterType: "opencode_local", inCluster: true,
@@ -34,8 +38,8 @@ export function newOpenCodeSandbox(defaults: Config = {}): Config {
     workspaceSizeLimit: "8Gi", workspaceStorageClassName: defaults.workspaceStorageClassName ?? "",
     defaultResources: { requests: { cpu: "100m", memory: "256Mi" }, limits: { cpu: "2", memory: "4Gi" } },
     expertZeroTrust: {
-      enabled: true, gatewayProxyNamespace: defaults.gatewayProxyNamespace ?? "paperclip", gatewayProxyPort: 8443,
-      gatewayProxyUrl: defaults.gatewayProxyUrl ?? "",
+      enabled: false, gatewayProxyNamespace: defaults.gatewayProxyNamespace ?? "paperclip", gatewayProxyPort: 8443,
+      ...(defaults.gatewayProxyUrl ? { gatewayProxyUrl: defaults.gatewayProxyUrl } : {}),
     },
   };
 }
@@ -71,7 +75,6 @@ export function expertIsolationErrors(config: Config) {
   if (config.runnerLifecycleMode !== "per_turn") errors.push("Runner 生命周期需按轮执行");
   if (config.reuseLease !== false) errors.push("请明确关闭租约复用");
   if (sandboxRecord(config.warmPool).enabled === true) errors.push("请关闭预热池");
-  if (sandboxRecord(config.expertZeroTrust).enabled !== true) errors.push("请开启专家隔离");
   return errors;
 }
 
@@ -93,9 +96,12 @@ export function expertSandboxErrors(config: Config) {
     errors.push("请逐行填写有效的 IPv4 CIDR");
   if (config.workspaceSizeLimit && !/^[1-9]\d*Gi$/.test(String(config.workspaceSizeLimit)))
     errors.push("工作区容量需要正整数 Gi");
-  const gateway = sandboxRecord(config.expertZeroTrust).gatewayProxyUrl;
-  if (typeof gateway !== "string" || !/^https?:\/\//.test(gateway) || !URL.canParse(gateway))
-    errors.push("隔离服务地址需为有效的 HTTP 或 HTTPS URL");
+  if (expertZeroTrustEnabled(config)) {
+    const rawGateway = sandboxRecord(config.expertZeroTrust).gatewayProxyUrl;
+    const gateway = typeof rawGateway === "string" ? rawGateway.trim() : "";
+    if (!/^https?:\/\//.test(gateway) || !URL.canParse(gateway))
+      errors.push("隔离服务地址需为有效的 HTTP 或 HTTPS URL");
+  }
   const adapters = sandboxAdapters(config);
   for (const type of expertAdapters) {
     const matches = adapters.filter(a => a.adapterType === type);

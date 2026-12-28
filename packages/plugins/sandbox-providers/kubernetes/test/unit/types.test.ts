@@ -38,6 +38,35 @@ describe("kubernetesProviderConfigSchema", () => {
     expect(parsed.nodeArch).toBe("any");
     expect(parsed.priorityClassName).toBeUndefined();
     expect(parsed.sandboxApiVersion).toBe("agents.x-k8s.io/v1alpha1");
+    expect(parsed.expertZeroTrust).toBeUndefined();
+  });
+
+  it("treats zero-trust as opt-in and only validates gatewayProxyUrl when enabled", () => {
+    const off = parseKubernetesProviderConfig({
+      inCluster: true,
+      expertZeroTrust: { enabled: false, gatewayProxyUrl: "" },
+    });
+    expect(off.expertZeroTrust?.enabled).toBe(false);
+    expect(off.expertZeroTrust?.gatewayProxyPort).toBe(8443);
+    expect(() =>
+      parseKubernetesProviderConfig({ inCluster: true, expertZeroTrust: { enabled: true } }),
+    ).toThrow(/gatewayProxyUrl/);
+    expect(() =>
+      parseKubernetesProviderConfig({
+        inCluster: true,
+        expertZeroTrust: { enabled: true, gatewayProxyUrl: "not-a-url" },
+      }),
+    ).toThrow(/gatewayProxyUrl/);
+    const on = parseKubernetesProviderConfig({
+      inCluster: true,
+      expertZeroTrust: { enabled: true, gatewayProxyUrl: "http://proxy.test" },
+    });
+    expect(on.expertZeroTrust).toMatchObject({ enabled: true, gatewayProxyUrl: "http://proxy.test" });
+    const padded = parseKubernetesProviderConfig({
+      inCluster: true,
+      expertZeroTrust: { enabled: true, gatewayProxyUrl: "  http://proxy.test  " },
+    });
+    expect(padded.expertZeroTrust?.gatewayProxyUrl).toBe("http://proxy.test");
   });
 
   it("accepts expert scheduling options", () => {

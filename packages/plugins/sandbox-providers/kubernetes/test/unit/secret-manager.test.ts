@@ -119,6 +119,23 @@ describe("zero-credential Secret split (createAgentSessionSecret & createProxyAu
     expect(body.stringData.PROXY_SESSION_TOKEN).toBeUndefined();
   });
 
+  it("trims the gateway proxy URL before writing it into the Secret", async () => {
+    const created: { body: Record<string, unknown> }[] = [];
+    const clients = {
+      core: { createNamespacedSecret: vi.fn(async (args: { body: Record<string, unknown> }) => { created.push(args); }) },
+    };
+    await createAgentSessionSecret(clients as never, {
+      ...baseAgentInput,
+      gatewayProxyUrl: "  http://delegra-gateway-proxy.paperclip.svc.cluster.local:8443  ",
+    });
+    const body = created[0].body as { stringData: Record<string, string> };
+    expect(body.stringData.DELEGRA_GATEWAY_PROXY_URL).toBe("http://delegra-gateway-proxy.paperclip.svc.cluster.local:8443");
+    await expect(createAgentSessionSecret(clients as never, {
+      ...baseAgentInput,
+      gatewayProxyUrl: "   ",
+    })).rejects.toThrow(/gatewayProxyUrl/);
+  });
+
   it("refuses to create an agent-session Secret if runtimeEnv leaks a model API key", async () => {
     const clients = { core: { createNamespacedSecret: vi.fn() } };
     await expect(

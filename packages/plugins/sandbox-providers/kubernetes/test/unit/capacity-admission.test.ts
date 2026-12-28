@@ -192,7 +192,7 @@ describe("production manifest default alignment (Gate G-3)", () => {
   it("defaults expertZeroTrust.gatewayProxyPort to 8443 and capacityAdmission.quotaName to paperclip-quota", () => {
     const parsed = parseKubernetesProviderConfig({
       inCluster: true,
-      expertZeroTrust: { enabled: true },
+      expertZeroTrust: { enabled: true, gatewayProxyUrl: "http://proxy.test" },
       capacityAdmission: { enabled: true },
     });
     expect(parsed.expertZeroTrust?.gatewayProxyPort).toBe(8443);

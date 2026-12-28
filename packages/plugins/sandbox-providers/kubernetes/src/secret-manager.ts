@@ -133,11 +133,15 @@ export async function createAgentSessionSecret(
     throw new Error("runtimeEnv must not contain BOOTSTRAP_TOKEN or PROXY_SESSION_TOKEN");
   }
   assertNoUserCredentialsInEnv(runtimeEnv);
+  const gatewayProxyUrl = input.gatewayProxyUrl.trim();
+  if (!gatewayProxyUrl) {
+    throw new Error("createAgentSessionSecret requires a non-empty gatewayProxyUrl");
+  }
 
   const stringData: Record<string, string> = {
     ...runtimeEnv,
     BOOTSTRAP_TOKEN: input.bootstrapToken,
-    DELEGRA_GATEWAY_PROXY_URL: input.gatewayProxyUrl,
+    DELEGRA_GATEWAY_PROXY_URL: gatewayProxyUrl,
     PAPERCLIP_RUN_ID: input.runId,
     PAPERCLIP_RUN_GENERATION: String(input.runGeneration),
     ...(input.proxySessionToken ? { PROXY_SESSION_TOKEN: input.proxySessionToken } : {}),
