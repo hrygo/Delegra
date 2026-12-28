@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { agents, companies, createDb, issueComments, issues } from "@paperclipai/db";
+import { agents, companies, createDb, issueComments, issues, principalPermissionGrants } from "@paperclipai/db";
 import { eq } from "drizzle-orm";
 import { deriveExpertNativeIssueUuidV5 } from "../services/employee-expert-isolation.js";
-import { createPgEmployeeExpertsStore } from "../services/employee-experts-store.js";
+import { createPgEmployeeExpertsAdapters, createPgEmployeeExpertsStore } from "../services/employee-experts-store.js";
 import { startEmbeddedPostgresTestDatabase } from "./helpers/embedded-postgres.js";
 
 describe("PostgreSQL employee expert task store", () => {
@@ -18,6 +18,33 @@ describe("PostgreSQL employee expert task store", () => {
   afterAll(async () => {
     await db?.$client.end({ timeout: 1 });
     await database?.cleanup();
+  });
+
+  it("excludes hidden agents and marks direct adapters unavailable for employee delegation", async () => {
+    const companyId = randomUUID();
+    const principal = { orgId: companyId, issuer: "https://iam.example.test", subject: randomUUID() };
+    await db.insert(companies).values({ id: companyId, name: "Directory", issuePrefix: "DIR" });
+    await db.insert(principalPermissionGrants).values({
+      companyId, principalType: "user", principalId: principal.subject, permissionKey: "agents:invoke",
+    });
+    const rows = await db.insert(agents).values([
+      { companyId, name: "Ready", adapterType: "paperclip_runner" },
+      { companyId, name: "Direct", adapterType: "opencode_local" },
+      { companyId, name: "Paused", status: "paused", adapterType: "paperclip_runner" },
+      { companyId, name: "History", status: "terminated" },
+      { companyId, name: "Pending", status: "pending_approval" },
+    ]).returning();
+    const adapters = createPgEmployeeExpertsAdapters(db);
+    const { items } = await adapters.listOrgExperts(principal);
+    expect(Object.fromEntries(items.map(item => [item.displayName, item.availability.acceptingTasks])))
+      .toEqual({ Ready: "accepting", Direct: "unavailable", Paused: "paused" });
+    const { results } = await adapters.checkSessionScope({
+      ...principal, delegationScope: `org:${companyId}`, expertIds: rows.map(row => row.id),
+    });
+    expect(results.slice(-2)).toMatchObject([
+      { callableInScope: false, acceptingTasks: "unknown" },
+      { callableInScope: false, acceptingTasks: "unknown" },
+    ]);
   });
 
   it("persists the task lifecycle and fences cleanup retries across workers", async () => {

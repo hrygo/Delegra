@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, desc, eq, lte, sql } from "drizzle-orm";
+import { and, desc, eq, lte, notInArray, sql } from "drizzle-orm";
 import {
   agentMemberships,
   agents,
@@ -1329,6 +1329,9 @@ function mapAgentAcceptingState(agent: typeof agents.$inferSelect): {
   if (agent.status === "paused" || agent.pausedAt) {
     return { acceptingTasks: "paused", reason: agent.pauseReason ?? "Agent is paused" };
   }
+  if (agent.adapterType !== "paperclip_runner") {
+    return { acceptingTasks: "unavailable", reason: "Employee delegation requires paperclip_runner" };
+  }
   if (agent.status === "terminated" || agent.status === "error" || agent.lifecycleState !== "ready") {
     return {
       acceptingTasks: "unavailable",
@@ -1395,7 +1398,11 @@ export function createPgEmployeeExpertsAdapters(db: Db) {
     const userId = await resolveUserId(params.issuer, params.subject);
 
     const [orgAgents, memberships, grants] = await Promise.all([
-      db.select().from(agents).where(eq(agents.companyId, params.orgId)),
+      // Match the management list before computing names, pagination and session scope.
+      db.select().from(agents).where(and(
+        eq(agents.companyId, params.orgId),
+        notInArray(agents.status, ["terminated", "pending_approval"]),
+      )),
       db
         .select()
         .from(agentMemberships)
