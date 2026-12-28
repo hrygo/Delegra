@@ -768,13 +768,27 @@ export function classifyInventoryKind(relativePath: string): CompanySkillFileInv
   if (/\.(ttf|otf|woff2?|eot)$/i.test(fileName)) return "asset";
   if (
     fileName.endsWith(".sh")
+    || fileName.endsWith(".bash")
+    || fileName.endsWith(".zsh")
+    || fileName.endsWith(".fish")
     || fileName.endsWith(".js")
     || fileName.endsWith(".mjs")
     || fileName.endsWith(".cjs")
     || fileName.endsWith(".ts")
+    || fileName.endsWith(".mts")
+    || fileName.endsWith(".cts")
     || fileName.endsWith(".py")
     || fileName.endsWith(".rb")
-    || fileName.endsWith(".bash")
+    || fileName.endsWith(".pl")
+    || fileName.endsWith(".pm")
+    || fileName.endsWith(".lua")
+    || fileName.endsWith(".php")
+    || fileName.endsWith(".ps1")
+    || fileName.endsWith(".psm1")
+    || fileName.endsWith(".bat")
+    || fileName.endsWith(".cmd")
+    || fileName.endsWith(".go")
+    || fileName.endsWith(".rs")
   ) {
     return "script";
   }
@@ -6460,9 +6474,11 @@ export function companySkillService(db: Db, options: { actor?: AuthorizationActo
     publication: SkillContentPublication,
   ) {
     const [skill] = readInlineSkillImports(companyId, pack.contents);
-    if (!skill || skill.name !== pack.name || !skill.description || !skill.slug ||
-      skill.trustLevel === "scripts_executables") {
-      throw unprocessable("Expected a matching skill name, description and no executable scripts.");
+    // Nacos is an operator-managed internal source: its skills may ship scripts
+    // (for example scripts/*.py) that are stored in the version snapshot and
+    // materialized for the sandbox like any other managed skill file.
+    if (!skill || skill.name !== pack.name || !skill.description || !skill.slug) {
+      throw unprocessable("Expected a matching skill name and description.");
     }
     const existing = await getByKey(companyId, pack.key);
     if ((existing?.currentVersionId ?? null) !== expectedVersionId ||

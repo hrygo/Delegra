@@ -6,6 +6,38 @@ const identifier = /^[a-zA-Z0-9][a-zA-Z0-9_.+-]{0,127}$/;
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const invalid = () => new HttpError(502, "Nacos returned an invalid response or is unavailable.");
 
+// Cache/build/OS metadata that developers commonly leave in a skill folder.
+// Only well-known non-source artifacts are ignored; anything else that is not
+// UTF-8 text (for example an unexpected binary payload) is still rejected.
+const IGNORED_SKILL_DIRECTORY_NAMES = new Set([
+  // Python tooling
+  "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".nox",
+  ".venv", "venv", ".ipynb_checkpoints",
+  // Node / frontend tooling
+  "node_modules", ".npm", ".pnpm-store", ".cache", ".next", ".nuxt", ".turbo",
+  ".parcel-cache", ".svelte-kit", ".angular", ".astro",
+  // VCS, OS and editor metadata
+  ".git", ".svn", ".hg", "__macosx", ".idea", ".vscode",
+  // JVM / native build output
+  ".gradle", "target",
+]);
+const IGNORED_SKILL_DIRECTORY_SUFFIXES = [".egg-info"];
+const IGNORED_SKILL_FILE_NAMES = new Set([
+  ".ds_store", "thumbs.db", "desktop.ini", ".eslintcache", ".stylelintcache", ".coverage",
+]);
+const IGNORED_SKILL_FILE_SUFFIXES = [".pyc", ".pyo", ".class", ".swp", ".swo"];
+
+function isIgnoredSkillCacheArtifact(path: string): boolean {
+  const segments = path.split("/").map((segment) => segment.toLowerCase());
+  if (segments.slice(0, -1).some((segment) =>
+    IGNORED_SKILL_DIRECTORY_NAMES.has(segment)
+    || IGNORED_SKILL_DIRECTORY_SUFFIXES.some((suffix) => segment.endsWith(suffix)))) return true;
+  const fileName = segments[segments.length - 1] ?? "";
+  return IGNORED_SKILL_FILE_NAMES.has(fileName)
+    || IGNORED_SKILL_FILE_SUFFIXES.some((suffix) => fileName.endsWith(suffix))
+    || fileName.endsWith("~");
+}
+
 export interface NacosPackage {
   namespaceId: string;
   key: string;
@@ -129,17 +161,26 @@ export function nacosSkills(companyId: string, env = process.env, selected?: unk
     const { files, rootPath } = await readZipArchive(bytes, { skillPackage: true, maxEntryDecompressedBytes: 2 << 20, maxTotalDecompressedBytes: 10 << 20 })
       .catch(() => { throw badRequest("Unsupported or invalid Nacos ZIP package"); });
     if (rootPath && rootPath !== name) throw badRequest("Unexpected skill package directory");
-    const paths = Object.keys(files).sort();
+    const allPaths = Object.keys(files).sort();
+    // Validate every archive path before deciding whether it is ignorable, so a
+    // dangerous cache path can never bypass the package safety checks.
+    for (const path of allPaths) {
+      if (/(^|\/)\.\.?(\/|$)|^\/|[:\\]/.test(path)
+        || (path !== "SKILL.md" && /(^|\/)skill\.md$/i.test(path))) {
+        throw badRequest("Only single-skill UTF-8 text packages with portable paths are supported");
+      }
+    }
+    const paths = allPaths.filter((path) => !isIgnoredSkillCacheArtifact(path));
     const contents: Record<string, string> = Object.create(null);
-    if (!paths.length || paths.length > 500 || typeof files["SKILL.md"] !== "string" || !files["SKILL.md"].trim()) {
+    if (!paths.length || paths.length > 500
+      || typeof files["SKILL.md"] !== "string" || !files["SKILL.md"].trim()) {
       throw badRequest("Expected a single skill with a root SKILL.md");
     }
     const hash = createHash("sha256");
     hash.update(JSON.stringify([info.key, version]));
     for (const path of paths) {
       const value = files[path];
-      if (typeof value !== "string" || value.includes("\0") || /(^|\/)\.\.?(\/|$)|^\/|[:\\]/.test(path)
-        || (path !== "SKILL.md" && /(^|\/)skill\.md$/i.test(path))) {
+      if (typeof value !== "string" || value.includes("\0")) {
         throw badRequest("Only single-skill UTF-8 text packages with portable paths are supported");
       }
       contents[path] = value;

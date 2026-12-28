@@ -22,7 +22,7 @@ import {
   getEmbeddedPostgresTestSupport,
   startEmbeddedPostgresTestDatabase,
 } from "./helpers/embedded-postgres.js";
-import { companySkillService } from "../services/company-skills.ts";
+import { classifyInventoryKind, companySkillService } from "../services/company-skills.ts";
 import { removeRuntimeSkillCache } from "../services/runtime-skill-cache.js";
 import { folderService } from "../services/folders.js";
 
@@ -2122,6 +2122,82 @@ describeEmbeddedPostgres("companySkillService.list", () => {
     expect(second.sourceRef).toBe("2");
     await expect(svc.installNacos(companyId, pack("3"), first.currentVersionId, {})).rejects.toThrow(/changed/);
     await expect(svc.installNacos(companyId, { ...pack("3"), key: "nacos/other/reports" }, null, {})).rejects.toThrow(/already/);
+  });
+
+  it("installs managed Nacos skills that include scripts and keeps package validation", async () => {
+    const companyId = randomUUID();
+    await db.insert(companies).values({ id: companyId, name: "Nacos", issuePrefix: "N" + companyId.slice(0, 6).toUpperCase() });
+    const markdown = [
+      "---",
+      "name: msp-plat-env",
+      "description: Query platform environments",
+      "context: root",
+      "allow:",
+      "  - command: \"curl, python3:*\"",
+      "  - Read",
+      "---",
+      "# Environment",
+    ].join("\n");
+    const script = "#!/usr/bin/env python3\nprint('ok')\n";
+    const shellScript = "#!/bin/sh\necho ok\n";
+    const nodeScript = "console.log('ok');\n";
+    const powerShellScript = "Write-Output 'ok'\n";
+    const contents = {
+      "SKILL.md": markdown,
+      "scripts/env_discovery.py": script,
+      "scripts/deploy.sh": shellScript,
+      "scripts/query.js": nodeScript,
+      "tools/check.ps1": powerShellScript,
+    };
+    const pack = {
+      namespaceId: "MSP",
+      name: "msp-plat-env",
+      key: "nacos/msp/msp-plat-env",
+      version: "0.0.1",
+      sha256: "a".repeat(64),
+      markdown,
+      paths: Object.keys(contents),
+      contents,
+    };
+    const saved = await svc.installNacos(companyId, pack, null, {});
+    expect(saved.sourceType).toBe("managed");
+    expect(saved.trustLevel).toBe("scripts_executables");
+    expect(new Set(saved.fileInventory.map((entry) => `${entry.kind}:${entry.path}`))).toEqual(new Set([
+      "skill:SKILL.md",
+      "script:scripts/env_discovery.py",
+      "script:scripts/deploy.sh",
+      "script:scripts/query.js",
+      "script:tools/check.ps1",
+    ]));
+    expect(await svc.readFile(companyId, saved.id, "scripts/env_discovery.py")).toMatchObject({ content: script });
+    expect(await svc.readFile(companyId, saved.id, "scripts/query.js")).toMatchObject({ content: nodeScript });
+    const runtimeEntry = (await svc.listRuntimeSkillEntries(companyId)).find((entry) => entry.key === pack.key);
+    expect(runtimeEntry?.sourceStatus).toBe("available");
+    expect(await fs.readFile(path.join(runtimeEntry!.source, "scripts/env_discovery.py"), "utf8")).toBe(script);
+    expect(await fs.readFile(path.join(runtimeEntry!.source, "scripts/query.js"), "utf8")).toBe(nodeScript);
+    for (const [path, expected] of [
+      ["scripts/anything.unknown", "script"],
+      ["scripts/run.sh", "script"],
+      ["scripts/tool.js", "script"],
+      ["tools/run.pl", "script"],
+      ["tools/run.ps1", "script"],
+      ["tools/main.go", "script"],
+      ["tools/main.rs", "script"],
+    ] as const) {
+      expect(classifyInventoryKind(path)).toBe(expected);
+    }
+
+    const missingName = markdown.replace("name: msp-plat-env", "name: other-skill");
+    await expect(svc.installNacos(companyId, {
+      ...pack, key: "nacos/msp/other", name: "msp-plat-env",
+      contents: { ...contents, "SKILL.md": missingName }, markdown: missingName,
+    }, null, {})).rejects.toThrow(/Expected a matching skill name and description/);
+
+    const missingDescription = markdown.replace("description: Query platform environments\n", "");
+    await expect(svc.installNacos(companyId, {
+      ...pack, key: "nacos/msp/no-description",
+      contents: { ...contents, "SKILL.md": missingDescription }, markdown: missingDescription,
+    }, null, {})).rejects.toThrow(/Expected a matching skill name and description/);
   });
 
   it("defaults package conflicts to skip and reports skip, rename, and explicit replace outcomes", async () => {
