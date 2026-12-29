@@ -154,7 +154,14 @@ export interface EmployeeExpertIsolationTarget {
 export interface EmployeeExpertIsolationBinding {
   version: 1;
   environmentId: string;
+  /** Full `{ config, envVars }` digest retained for audit and legacy compatibility. */
   environmentConfigDigest: string;
+  /**
+   * Digest of only the isolation-critical environment contract fields.
+   * Optional so bindings persisted before the contract split remain readable
+   * and fail closed through the current resolver checks.
+   */
+  isolationContractDigest?: string;
   provider: {
     pluginId: string;
     pluginKey: string;
@@ -165,6 +172,49 @@ export interface EmployeeExpertIsolationBinding {
     reusableLeases: false;
     supportedMethods: string[];
   };
+}
+
+/**
+ * Isolation-critical environment configuration. Only fields that change the
+ * per-task sandbox/tenant/credential isolation boundary belong here; image,
+ * resources, storage class, egress allowlists, adapter lists and other
+ * operational tuning are intentionally excluded so upgrades do not drift
+ * existing expert tasks.
+ */
+export interface EmployeeExpertIsolationContract {
+  version: 1;
+  provider: string | null;
+  backend: string | null;
+  sandboxApiVersion: string | null;
+  runnerLifecycleMode: string | null;
+  reuseLease: boolean;
+  warmPoolEnabled: boolean;
+  namespacePrefix: string;
+  companySlug: string;
+  inCluster: boolean;
+  kubeconfig: string | null;
+  runtimeClassName: string | null;
+  serviceAccountAnnotations: Record<string, string>;
+  envVars: Record<string, unknown>;
+  expertZeroTrust: {
+    enabled: boolean;
+    gatewayProxyUrl: string | null;
+    gatewayProxyNamespace: string | null;
+    gatewayProxyPort: number | null;
+    leaseTokenPath: string | null;
+  };
+}
+
+export type EmployeeExpertIsolationBindingMismatchReason =
+  | "invalid_binding"
+  | "environment_mismatch"
+  | "provider_contract_mismatch"
+  | "isolation_contract_changed";
+
+export interface EmployeeExpertIsolationBindingCompatibility {
+  compatible: boolean;
+  legacy: boolean;
+  reason?: EmployeeExpertIsolationBindingMismatchReason;
 }
 
 function canonicalize(value: unknown): unknown {
@@ -192,6 +242,103 @@ export function employeeExpertIsolationEnvironmentConfigDigest(
     .digest("hex");
 }
 
+function readStringOrNull(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+function readRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function normalizeServiceAccountAnnotations(value: unknown): Record<string, string> {
+  const record = readRecord(value);
+  return Object.fromEntries(
+    Object.entries(record)
+      .filter((entry): entry is [string, string] => typeof entry[1] === "string")
+      .sort(([left], [right]) => left.localeCompare(right)),
+  );
+}
+
+function normalizeZeroTrustStringWithDefault(value: unknown, fallback: string): string | null {
+  if (value === undefined) return fallback;
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function normalizeZeroTrustPort(value: unknown): number | null {
+  if (value === undefined) return 8443;
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : null;
+}
+
+export function employeeExpertIsolationContract(
+  environmentConfig: Record<string, unknown>,
+  environmentEnvVars: Record<string, unknown> = {},
+): EmployeeExpertIsolationContract {
+  const zeroTrust = readRecord(environmentConfig.expertZeroTrust);
+  const zeroTrustEnabled = zeroTrust.enabled === true;
+  const inCluster = environmentConfig.inCluster === true;
+  const rawGatewayUrl = typeof zeroTrust.gatewayProxyUrl === "string"
+    ? zeroTrust.gatewayProxyUrl.trim()
+    : "";
+  return {
+    version: 1,
+    provider: readStringOrNull(environmentConfig.provider),
+    backend: readStringOrNull(environmentConfig.backend),
+    sandboxApiVersion: readStringOrNull(environmentConfig.sandboxApiVersion),
+    runnerLifecycleMode: readStringOrNull(environmentConfig.runnerLifecycleMode),
+    reuseLease: environmentConfig.reuseLease === true,
+    warmPoolEnabled: readRecord(environmentConfig.warmPool).enabled === true,
+    namespacePrefix: typeof environmentConfig.namespacePrefix === "string"
+      ? environmentConfig.namespacePrefix
+      : "paperclip-",
+    companySlug: typeof environmentConfig.companySlug === "string" ? environmentConfig.companySlug : "",
+    inCluster,
+    // kubeconfig is ignored while inCluster=true, so only its effective value counts.
+    kubeconfig: !inCluster && typeof environmentConfig.kubeconfig === "string" && environmentConfig.kubeconfig.length > 0
+      ? environmentConfig.kubeconfig
+      : null,
+    runtimeClassName: typeof environmentConfig.runtimeClassName === "string" && environmentConfig.runtimeClassName.length > 0
+      ? environmentConfig.runtimeClassName
+      : null,
+    serviceAccountAnnotations: normalizeServiceAccountAnnotations(environmentConfig.serviceAccountAnnotations),
+    envVars: readRecord(environmentEnvVars),
+    // Gateway fields are inert while zero-trust is disabled. When enabled,
+    // normalize the plugin's effective defaults so omitted defaults and
+    // explicit values hash identically.
+    expertZeroTrust: zeroTrustEnabled
+      ? {
+          enabled: true,
+          gatewayProxyUrl: rawGatewayUrl.length > 0 ? rawGatewayUrl : null,
+          gatewayProxyNamespace: normalizeZeroTrustStringWithDefault(
+            zeroTrust.gatewayProxyNamespace,
+            "paperclip",
+          ),
+          gatewayProxyPort: normalizeZeroTrustPort(zeroTrust.gatewayProxyPort),
+          leaseTokenPath: normalizeZeroTrustStringWithDefault(
+            zeroTrust.leaseTokenPath,
+            "/run/delegra-auth/lease-token",
+          ),
+        }
+      : {
+          enabled: false,
+          gatewayProxyUrl: null,
+          gatewayProxyNamespace: null,
+          gatewayProxyPort: null,
+          leaseTokenPath: null,
+        },
+  };
+}
+
+export function employeeExpertIsolationContractDigest(
+  environmentConfig: Record<string, unknown>,
+  environmentEnvVars: Record<string, unknown> = {},
+): string {
+  return createHash("sha256")
+    .update(JSON.stringify(canonicalize(employeeExpertIsolationContract(environmentConfig, environmentEnvVars))))
+    .digest("hex");
+}
+
 export function createEmployeeExpertIsolationBinding(input: {
   environmentId: string;
   environmentConfig: Record<string, unknown>;
@@ -204,6 +351,7 @@ export function createEmployeeExpertIsolationBinding(input: {
     version: 1,
     environmentId: input.environmentId,
     environmentConfigDigest,
+    isolationContractDigest: employeeExpertIsolationContractDigest(input.environmentConfig, input.environmentEnvVars),
     provider: { ...input.provider, supportedMethods },
   };
 }
@@ -221,6 +369,8 @@ export function isEmployeeExpertIsolationBinding(value: unknown): value is Emplo
   return record.version === 1
     && typeof record.environmentId === "string" && record.environmentId.trim().length > 0
     && typeof record.environmentConfigDigest === "string" && /^[a-f0-9]{64}$/.test(record.environmentConfigDigest)
+    && (record.isolationContractDigest === undefined
+      || (typeof record.isolationContractDigest === "string" && /^[a-f0-9]{64}$/.test(record.isolationContractDigest)))
     && typeof providerRecord.pluginId === "string" && providerRecord.pluginId.trim().length > 0
     && providerRecord.pluginKey === "paperclip.kubernetes-sandbox-provider"
     && typeof providerRecord.pluginVersion === "string" && providerRecord.pluginVersion.trim().length > 0
@@ -240,6 +390,82 @@ export function employeeExpertIsolationBindingsEqual(
 ): boolean {
   if (!isEmployeeExpertIsolationBinding(left) || !isEmployeeExpertIsolationBinding(right)) return false;
   return JSON.stringify(canonicalize(left)) === JSON.stringify(canonicalize(right));
+}
+
+function providerContractIsIsolated(provider: EmployeeExpertIsolationBinding["provider"]): boolean {
+  return isVerifiedKubernetesPerTaskIsolationProvider({
+    pluginKey: provider.pluginKey,
+    perTaskIsolation: provider.perTaskIsolation,
+    reusableLeases: provider.reusableLeases,
+    supportedMethods: provider.supportedMethods,
+  });
+}
+
+/**
+ * Fail-closed compatibility check between a persisted binding and the binding
+ * the current server resolves.
+ *
+ * The environmentId and plugin identity/flags must match and the current
+ * provider must still be a verified per-task Kubernetes isolation provider.
+ * Plugin release metadata (pluginId/version/manifestDigest/supportedMethods)
+ * and non-isolation environment configuration are allowed to change across
+ * restarts and upgrades. Isolation-critical environment fields are compared by
+ * `isolationContractDigest`; legacy bindings without that digest accept only a
+ * current binding that was produced by the verified isolation resolver.
+ */
+export function evaluateEmployeeExpertIsolationBindingCompatibility(
+  stored: unknown,
+  current: unknown,
+): EmployeeExpertIsolationBindingCompatibility {
+  if (!isEmployeeExpertIsolationBinding(stored) || !isEmployeeExpertIsolationBinding(current)) {
+    return { compatible: false, legacy: false, reason: "invalid_binding" };
+  }
+  const legacy = stored.isolationContractDigest === undefined;
+  if (stored.environmentId !== current.environmentId) {
+    return { compatible: false, legacy, reason: "environment_mismatch" };
+  }
+  if (stored.provider.pluginKey !== current.provider.pluginKey
+    || stored.provider.driverKey !== current.provider.driverKey
+    || !providerContractIsIsolated(stored.provider)
+    || !providerContractIsIsolated(current.provider)) {
+    return { compatible: false, legacy, reason: "provider_contract_mismatch" };
+  }
+  if (legacy) {
+    if (current.isolationContractDigest !== undefined) {
+      return { compatible: true, legacy: true };
+    }
+    return employeeExpertIsolationBindingsEqual(stored, current)
+      ? { compatible: true, legacy: true }
+      : { compatible: false, legacy: true, reason: "isolation_contract_changed" };
+  }
+  if (!current.isolationContractDigest
+    || stored.isolationContractDigest !== current.isolationContractDigest) {
+    return { compatible: false, legacy: false, reason: "isolation_contract_changed" };
+  }
+  return { compatible: true, legacy: false };
+}
+
+export function employeeExpertIsolationBindingsCompatible(
+  stored: unknown,
+  current: unknown,
+): boolean {
+  return evaluateEmployeeExpertIsolationBindingCompatibility(stored, current).compatible;
+}
+
+/**
+ * Defense-in-depth check that the selected environment row still satisfies the
+ * binding's isolation contract. Legacy bindings without a contract digest only
+ * require the current environment to pass all Kubernetes isolation checks.
+ */
+export function employeeExpertIsolationBindingMatchesEnvironmentConfig(
+  binding: unknown,
+  environmentConfig: Record<string, unknown>,
+  environmentEnvVars: Record<string, unknown> = {},
+): boolean {
+  if (!isEmployeeExpertIsolationBinding(binding)) return false;
+  if (!isVerifiedKubernetesEmployeeExpertEnvironment(environmentConfig)) return false;
+  if (binding.isolationContractDigest === undefined) return true;
+  return employeeExpertIsolationContractDigest(environmentConfig, environmentEnvVars) === binding.isolationContractDigest;
 }
 
 export function resolveEmployeeExpertIsolationEnvironmentId(input: {

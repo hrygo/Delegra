@@ -112,7 +112,7 @@ describe("Delegra #101 Stage B3-1: Dispatch Intent Worker, lease heartbeat, and 
     const dispatchRun = vi.fn(async () => ({ runId: "must_not_start" }));
     const worker = createEmployeeExpertDispatchWorker({
       store,
-      resolveIsolationBinding: async () => ({ ...binding, environmentConfigDigest: "f".repeat(64) }),
+      resolveIsolationBinding: async () => ({ ...binding, isolationContractDigest: "f".repeat(64) }),
       dispatchRun,
       maxAttempts: 1,
     });
@@ -121,6 +121,138 @@ describe("Delegra #101 Stage B3-1: Dispatch Intent Worker, lease heartbeat, and 
     expect(result).toMatchObject({ claimed: 1, failed: 1, requeued: 0, deadLettered: 0, dispatched: 0 });
     expect(dispatchRun).not.toHaveBeenCalled();
     expect((await store.listDispatchIntents(created.body.taskId))[0]?.status).toBe("failed");
+  });
+
+  it("dispatches after a non-isolation environment or provider metadata upgrade", async () => {
+    const baseConfig = {
+      provider: "kubernetes",
+      backend: "sandbox-cr",
+      sandboxApiVersion: "agents.x-k8s.io/v1alpha1",
+      runnerLifecycleMode: "per_turn",
+      reuseLease: false,
+      warmPool: { enabled: false },
+      namespacePrefix: "delegra-",
+      companySlug: "lab",
+      inCluster: true,
+      expertZeroTrust: { enabled: false },
+      image: "registry.example/expert:old",
+    };
+    const provider = {
+      pluginId: "plugin-k8s-worker",
+      pluginKey: "paperclip.kubernetes-sandbox-provider",
+      pluginVersion: "1.0.0",
+      manifestDigest: "b".repeat(64),
+      driverKey: "kubernetes",
+      perTaskIsolation: true as const,
+      reusableLeases: false as const,
+      supportedMethods: ["environmentAcquireLease", "environmentReleaseLease", "environmentDestroyLease"],
+    };
+    const binding = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-worker",
+      environmentConfig: baseConfig,
+      provider,
+    });
+    const upgraded = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-worker",
+      environmentConfig: {
+        ...baseConfig,
+        image: "registry.example/expert:new",
+        imageAllowList: ["registry.example/expert:new"],
+        workspaceStorageClassName: "fast-ssd",
+      },
+      provider: {
+        ...provider,
+        pluginId: "plugin-k8s-worker-2",
+        pluginVersion: "2.0.0",
+        manifestDigest: "c".repeat(64),
+        supportedMethods: [...provider.supportedMethods, "environmentSyncIn"],
+      },
+    });
+    const store = createInMemoryEmployeeExpertsStore();
+    const svc = makeService(store, undefined, async () => binding);
+    const created = await svc.createTask({
+      bearerToken: "tok_alice",
+      orgId: ORG_ID,
+      expertId: EXPERT_ID,
+      delegationScope: `org:${ORG_ID}`,
+      requestId: "req_worker_binding_upgrade",
+      taskText: "Dispatch after an upgrade",
+      payloadDigest: "sha256:worker_binding_upgrade",
+    });
+    const dispatchRun = vi.fn(async () => ({ runId: "run_after_upgrade" }));
+    const worker = createEmployeeExpertDispatchWorker({
+      store,
+      resolveIsolationBinding: async () => upgraded,
+      dispatchRun,
+      maxAttempts: 1,
+    });
+
+    const result = await worker.pollOnce();
+    expect(result).toMatchObject({ claimed: 1, failed: 0, requeued: 0, dispatched: 1 });
+    expect(dispatchRun).toHaveBeenCalledOnce();
+    expect((await store.listDispatchIntents(created.body.taskId))[0]?.status).toBe("dispatched");
+  });
+
+  it("defers polls while the provider worker is not ready without consuming intent attempts", async () => {
+    const binding = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-worker",
+      environmentConfig: {
+        provider: "kubernetes",
+        backend: "sandbox-cr",
+        sandboxApiVersion: "agents.x-k8s.io/v1alpha1",
+        runnerLifecycleMode: "per_turn",
+        reuseLease: false,
+        warmPool: { enabled: false },
+        namespacePrefix: "delegra-",
+        companySlug: "lab",
+        inCluster: true,
+      },
+      provider: {
+        pluginId: "plugin-k8s-worker",
+        pluginKey: "paperclip.kubernetes-sandbox-provider",
+        pluginVersion: "1.0.0",
+        manifestDigest: "b".repeat(64),
+        driverKey: "kubernetes",
+        perTaskIsolation: true,
+        reusableLeases: false,
+        supportedMethods: ["environmentAcquireLease", "environmentReleaseLease", "environmentDestroyLease"],
+      },
+    });
+    const store = createInMemoryEmployeeExpertsStore();
+    const svc = makeService(store, undefined, async () => binding);
+    const created = await svc.createTask({
+      bearerToken: "tok_alice",
+      orgId: ORG_ID,
+      expertId: EXPERT_ID,
+      delegationScope: `org:${ORG_ID}`,
+      requestId: "req_worker_provider_deferred",
+      taskText: "Wait for slow or failed plugin worker",
+      payloadDigest: "sha256:worker_provider_deferred",
+    });
+    let providerReady = false;
+    const dispatchRun = vi.fn(async () => ({ runId: "run_after_provider_ready" }));
+    const worker = createEmployeeExpertDispatchWorker({
+      store,
+      shouldDeferPoll: async () => !providerReady,
+      // Even a resolver returning null during the startup window must not be
+      // consulted while the provider worker is not ready.
+      resolveIsolationBinding: async () => providerReady ? binding : null,
+      dispatchRun,
+      maxAttempts: 3,
+    });
+
+    for (let i = 0; i < 3; i += 1) {
+      expect(await worker.pollOnce()).toMatchObject({ claimed: 0, failed: 0, requeued: 0, dispatched: 0 });
+    }
+    expect(dispatchRun).not.toHaveBeenCalled();
+    const deferredIntent = (await store.listDispatchIntents(created.body.taskId))[0];
+    expect(deferredIntent).toMatchObject({ status: "pending" });
+    expect((deferredIntent?.payload as { _dispatchMeta?: unknown } | undefined)?._dispatchMeta).toBeUndefined();
+
+    providerReady = true;
+    expect(await worker.pollOnce()).toMatchObject({ claimed: 1, failed: 0, dispatched: 1 });
+    expect(dispatchRun).toHaveBeenCalledOnce();
+    expect((await store.listDispatchIntents(created.body.taskId))[0]?.status).toBe("dispatched");
   });
 
   it("reconciles terminal runs on each durable worker poll", async () => {

@@ -6,7 +6,7 @@ import {
 } from "./employee-experts-store.js";
 import {
   buildIsolatedEmployeeTaskExecutionContext,
-  employeeExpertIsolationBindingsEqual,
+  employeeExpertIsolationBindingsCompatible,
   isEmployeeExpertIsolationBinding,
   resolveReadOnlyReuseRefs,
   type EmployeeExpertIsolationBinding,
@@ -271,6 +271,23 @@ export function filterVisibleEmployeeTasks<
   auditSubjects?: ReadonlySet<string>,
 ): T[] {
   return tasks.filter((task) => isPrivateTaskVisibleTo(task, viewer, auditSubjects));
+}
+
+function latestPersistedIsolationBinding(
+  intents: readonly DispatchIntentRecord[],
+  generation?: number,
+): unknown {
+  const nonCancel = intents.filter((intent) => intent.kind !== "cancel");
+  if (generation !== undefined) {
+    const current = nonCancel.filter((intent) => intent.runGeneration === generation);
+    if (current.length > 0) return current[current.length - 1]?.payload?.isolationBinding;
+  }
+  let latest: DispatchIntentRecord | undefined;
+  for (const intent of nonCancel) {
+    if (!latest || intent.runGeneration >= latest.runGeneration) latest = intent;
+  }
+  return latest?.payload?.isolationBinding
+    ?? intents.find((intent) => intent.kind === "initial")?.payload?.isolationBinding;
 }
 
 export function createEmployeeExpertsService(options: EmployeeExpertsServiceOptions = {}) {
@@ -941,10 +958,14 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
     const generation = task.runGeneration;
     const intents = await store.listDispatchIntents(task.taskId);
     const previous = intents.find(i => i.runGeneration === generation && i.kind !== "cancel");
-    const binding = intents.find(i => i.kind === "initial")?.payload.isolationBinding;
+    const binding = latestPersistedIsolationBinding(intents, generation);
     if ((binding || input.isolationBinding) && (!isEmployeeExpertIsolationBinding(binding)
-      || !employeeExpertIsolationBindingsEqual(binding, input.isolationBinding ?? null))) {
-      throw new EmployeeExpertsError("EXPERT_ISOLATION_UNVERIFIED", "The task isolation binding has changed.");
+      || !isEmployeeExpertIsolationBinding(input.isolationBinding)
+      || !employeeExpertIsolationBindingsCompatible(binding, input.isolationBinding))) {
+      throw new EmployeeExpertsError(
+        "EXPERT_ISOLATION_UNVERIFIED",
+        "The task isolation contract has changed; start a new task after confirming the expert sandbox environment is isolated.",
+      );
     }
     if (!previous || typeof previous.payload.taskText !== "string") {
       throw new EmployeeExpertsError("EXPERT_TASK_STATE_CONFLICT", "Missing previous turn.");
@@ -1067,8 +1088,8 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
     let isolationBinding: EmployeeExpertIsolationBinding | null = null;
     if (options.resolveIsolationBinding) {
       const intents = await store.listDispatchIntents(task.taskId);
-      const initialBinding = intents.find((intent) => intent.kind === "initial")?.payload?.isolationBinding;
-      if (!isEmployeeExpertIsolationBinding(initialBinding)) {
+      const baselineBinding = latestPersistedIsolationBinding(intents);
+      if (!isEmployeeExpertIsolationBinding(baselineBinding)) {
         throw new EmployeeExpertsError(
           "EXPERT_ISOLATION_UNVERIFIED",
           "The accepted task has no durable isolation binding.",
@@ -1077,15 +1098,18 @@ export function createEmployeeExpertsService(options: EmployeeExpertsServiceOpti
       const currentBinding = await options.resolveIsolationBinding({
         orgId: task.orgId,
         expertId: task.expertId,
-        environmentId: initialBinding.environmentId,
+        environmentId: baselineBinding.environmentId,
       });
-      if (!employeeExpertIsolationBindingsEqual(initialBinding, currentBinding)) {
+      if (!isEmployeeExpertIsolationBinding(currentBinding)
+        || !employeeExpertIsolationBindingsCompatible(baselineBinding, currentBinding)) {
         throw new EmployeeExpertsError(
           "EXPERT_ISOLATION_UNVERIFIED",
-          "The task isolation environment or Provider contract has changed.",
+          "The task isolation contract has changed; start a new task after confirming the expert sandbox environment is isolated.",
         );
       }
-      isolationBinding = initialBinding;
+      // Followups continue under the current verified contract (latest provider
+      // metadata and environment row) after compatibility is established.
+      isolationBinding = currentBinding;
     }
 
     const cleanFollowupRefs = Array.isArray(input.reuseRefs) ? input.reuseRefs.filter(isNonEmptyString) : [];

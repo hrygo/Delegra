@@ -37,7 +37,7 @@ import { WorkspaceBusyDeferral, type createHeartbeatRetries } from "./retries.js
 import { ConfigurationIncompleteFailure } from "./run-preparation.js";
 import { resolveNativeRecoveryExecutionWorkspaceBinding, resolveExecutionWorkspaceReuseRequestForIssue, WorkspaceValidationFailure } from "./workspaces.js";
 import {
-  employeeExpertIsolationEnvironmentConfigDigest,
+  employeeExpertIsolationBindingMatchesEnvironmentConfig,
   isEmployeeExpertIsolationBinding,
   type EmployeeExpertIsolationBinding,
 } from "../employee-expert-isolation.js";
@@ -155,9 +155,10 @@ export async function selectHeartbeatEnvironment(db: Db, input: HeartbeatEnviron
         expertId: agent.id,
         binding: rawEmployeeExpertIsolationBinding,
       })) {
-      throw new ConfigurationIncompleteFailure("Private expert task isolation binding is unavailable or has drifted.", {
-        configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" },
-      });
+      throw new ConfigurationIncompleteFailure(
+        "Private expert task isolation contract is unavailable or has changed. Start a new task after confirming the expert sandbox environment is isolated.",
+        { configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" } },
+      );
     }
     employeeExpertIsolationBinding = rawEmployeeExpertIsolationBinding;
   }
@@ -367,9 +368,10 @@ export async function selectHeartbeatEnvironment(db: Db, input: HeartbeatEnviron
       );
     }
     if (employeeExpertIsolationBinding && kubernetesEnvironment.id !== employeeExpertIsolationBinding.environmentId) {
-      throw new ConfigurationIncompleteFailure("Forced Kubernetes routing differs from the private expert task binding.", {
-        configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" },
-      });
+      throw new ConfigurationIncompleteFailure(
+        "Forced Kubernetes routing differs from the private expert task isolation contract.",
+        { configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" } },
+      );
     }
     if (kubernetesEnvironment.id !== selectedEnvironmentId) {
       logger.info(
@@ -394,12 +396,16 @@ export async function selectHeartbeatEnvironment(db: Db, input: HeartbeatEnviron
   if (employeeExpertIsolationBinding && (
     !selectedEnvironmentForConfig
     || selectedEnvironmentForConfig.id !== employeeExpertIsolationBinding.environmentId
-    || employeeExpertIsolationEnvironmentConfigDigest(selectedEnvironmentForConfig.config, selectedEnvironmentForConfig.envVars)
-      !== employeeExpertIsolationBinding.environmentConfigDigest
+    || !employeeExpertIsolationBindingMatchesEnvironmentConfig(
+      employeeExpertIsolationBinding,
+      selectedEnvironmentForConfig.config,
+      selectedEnvironmentForConfig.envVars,
+    )
   )) {
-    throw new ConfigurationIncompleteFailure("Private expert task environment configuration differs from its accepted binding.", {
-      configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" },
-    });
+    throw new ConfigurationIncompleteFailure(
+      "Private expert task isolation contract differs from its accepted binding. Start a new task after confirming the expert sandbox environment is isolated.",
+      { configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" } },
+    );
   }
   const nativeChatWorkspaceScope = controllerOnly ? null : await findNativeChatWorkspaceScope(db, {
     adapterType: agent.adapterType,

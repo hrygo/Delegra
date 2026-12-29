@@ -4,7 +4,11 @@ import {
   buildIsolatedEmployeeTaskExecutionContext,
   createEmployeeExpertIsolationBinding,
   createRuntimeIsolationProbe,
+  employeeExpertIsolationBindingMatchesEnvironmentConfig,
+  employeeExpertIsolationBindingsCompatible,
   employeeExpertIsolationBindingsEqual,
+  employeeExpertIsolationContractDigest,
+  evaluateEmployeeExpertIsolationBindingCompatibility,
   isVerifiedKubernetesEmployeeExpertEnvironment,
   isVerifiedKubernetesPerTaskIsolationProvider,
   resolveEmployeeExpertIsolationEnvironmentId,
@@ -121,30 +125,38 @@ describe("Delegra #96: per-task runner isolation, runGeneration fencing, read-on
     expect(replacement.body.runGeneration).toBe(1);
   });
 
-  it("pins an immutable environment and Provider contract across acceptance and followups", async () => {
+  it("pins an isolation contract that survives non-isolation upgrades and rejects isolation-critical drift", async () => {
+    const environmentConfig = {
+      provider: "kubernetes",
+      backend: "sandbox-cr",
+      runnerLifecycleMode: "per_turn",
+      reuseLease: false,
+      sandboxApiVersion: "agents.x-k8s.io/v1alpha1",
+      warmPool: { enabled: false },
+      expertZeroTrust: { enabled: true },
+      namespacePrefix: "delegra-",
+      companySlug: "lab",
+      inCluster: true,
+      image: "registry.example/expert:old",
+      imageAllowList: ["registry.example/expert:old"],
+    };
+    const provider = {
+      pluginId: "plugin-k8s-1",
+      pluginKey: "paperclip.kubernetes-sandbox-provider",
+      pluginVersion: "1.0.0",
+      manifestDigest: "a".repeat(64),
+      driverKey: "kubernetes",
+      perTaskIsolation: true as const,
+      reusableLeases: false as const,
+      supportedMethods: ["environmentDestroyLease", "environmentAcquireLease", "environmentReleaseLease"],
+    };
     const binding = createEmployeeExpertIsolationBinding({
       environmentId: "env-k8s-1",
-      environmentConfig: {
-        provider: "kubernetes",
-        backend: "sandbox-cr",
-        runnerLifecycleMode: "per_turn",
-        reuseLease: false,
-        sandboxApiVersion: "agents.x-k8s.io/v1alpha1",
-        warmPool: { enabled: false },
-        expertZeroTrust: { enabled: true },
-      },
-      provider: {
-        pluginId: "plugin-k8s-1",
-        pluginKey: "paperclip.kubernetes-sandbox-provider",
-        pluginVersion: "1.0.0",
-        manifestDigest: "a".repeat(64),
-        driverKey: "kubernetes",
-        perTaskIsolation: true,
-        reusableLeases: false,
-        supportedMethods: ["environmentDestroyLease", "environmentAcquireLease", "environmentReleaseLease"],
-      },
+      environmentConfig,
+      provider,
     });
-    const { svc, store } = buildService({ resolveIsolationBinding: async () => binding });
+    let currentBinding: EmployeeExpertIsolationBinding = binding;
+    const { svc, store } = buildService({ resolveIsolationBinding: async () => currentBinding });
     const accepted = await svc.createTask({
       bearerToken: "tok",
       orgId: "org_01",
@@ -168,38 +180,146 @@ describe("Delegra #96: per-task runner isolation, runGeneration fencing, read-on
     const intents = await store.listDispatchIntents(accepted.body.taskId);
     expect(intents.find((intent) => intent.kind === "followup")?.payload.isolationBinding).toEqual(binding);
 
-    const driftedBinding = { ...binding, environmentConfigDigest: "0".repeat(64) };
-    let currentBinding = driftedBinding;
-    const drifted = buildService({ resolveIsolationBinding: async () => currentBinding });
-    const driftedTask = await drifted.svc.createTask({
-      bearerToken: "tok",
-      orgId: "org_01",
-      expertId: "exp_fin_01",
-      delegationScope: "project:proj_A",
-      requestId: "req_drifted",
-      taskText: "Start another private task",
-      payloadDigest: "sha256:drifted",
+    // Non-isolation environment config changes and plugin release metadata
+    // drift are compatible; the followup is upgraded to the current binding.
+    const upgradedBinding = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-1",
+      environmentConfig: {
+        ...environmentConfig,
+        image: "registry.example/expert:new",
+        imageAllowList: ["registry.example/expert:new"],
+        workspaceStorageClassName: "fast-ssd",
+        defaultResources: { limits: { cpu: "4", memory: "8Gi" }, requests: { cpu: "200m", memory: "512Mi" } },
+        egressAllowCidrs: ["10.0.0.0/8"],
+        egressAllowFqdns: ["api.deepseek.com"],
+      },
+      provider: {
+        ...provider,
+        pluginId: "plugin-k8s-2",
+        pluginVersion: "2.1.0",
+        manifestDigest: "b".repeat(64),
+        supportedMethods: [...provider.supportedMethods, "environmentSyncIn", "environmentSyncOut"],
+      },
     });
-    currentBinding = binding;
-    const replay = await drifted.svc.createTask({
+    expect(employeeExpertIsolationBindingsEqual(binding, upgradedBinding)).toBe(false);
+    expect(employeeExpertIsolationBindingsCompatible(binding, upgradedBinding)).toBe(true);
+    currentBinding = upgradedBinding;
+    await svc.createFollowup({
       bearerToken: "tok",
       orgId: "org_01",
-      expertId: "exp_fin_01",
-      delegationScope: "project:proj_A",
-      requestId: "req_drifted",
-      taskText: "Start another private task",
-      payloadDigest: "sha256:drifted",
+      taskId: accepted.body.taskId,
+      requestId: "req_followup_upgraded",
+      taskText: "Continue after non-isolation upgrade",
+      payloadDigest: "sha256:followup-upgraded",
     });
-    expect(replay.body.idempotentReplay).toBe(true);
-    await expect(drifted.svc.createFollowup({
+    const upgradedIntents = await store.listDispatchIntents(accepted.body.taskId);
+    const followupIntents = upgradedIntents.filter((intent) => intent.kind === "followup");
+    expect(followupIntents.at(-1)?.payload.isolationBinding).toEqual(upgradedBinding);
+
+    // An isolation-critical change (backend job) still fails closed.
+    const driftedBinding = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-1",
+      environmentConfig: { ...environmentConfig, backend: "job" },
+      provider,
+    });
+    currentBinding = driftedBinding;
+    await expect(svc.createFollowup({
       bearerToken: "tok",
       orgId: "org_01",
-      taskId: driftedTask.body.taskId,
+      taskId: accepted.body.taskId,
       requestId: "req_followup_drift",
-      taskText: "Must not change environment",
+      taskText: "Must not change isolation contract",
       payloadDigest: "sha256:followup-drift",
     })).rejects.toMatchObject({ code: "EXPERT_ISOLATION_UNVERIFIED", status: 503 });
-    expect((await drifted.store.listDispatchIntents(driftedTask.body.taskId)).filter((intent) => intent.kind === "followup")).toHaveLength(0);
+    expect((await store.listDispatchIntents(accepted.body.taskId)).some((intent) =>
+      (intent.payload as { requestId?: string }).requestId === "req_followup_drift")).toBe(false);
+  });
+
+  it("uses the latest persisted non-cancel intent binding so legacy tasks enforce critical changes after the first upgrade followup", async () => {
+    const environmentConfig = {
+      provider: "kubernetes",
+      backend: "sandbox-cr",
+      sandboxApiVersion: "agents.x-k8s.io/v1alpha1",
+      runnerLifecycleMode: "per_turn",
+      reuseLease: false,
+      warmPool: { enabled: false },
+      namespacePrefix: "delegra-",
+      companySlug: "lab",
+      inCluster: true,
+      expertZeroTrust: { enabled: false },
+      image: "registry.example/expert:old",
+    };
+    const provider = {
+      pluginId: "plugin-k8s-1",
+      pluginKey: "paperclip.kubernetes-sandbox-provider",
+      pluginVersion: "1.0.0",
+      manifestDigest: "a".repeat(64),
+      driverKey: "kubernetes",
+      perTaskIsolation: true as const,
+      reusableLeases: false as const,
+      supportedMethods: ["environmentAcquireLease", "environmentReleaseLease", "environmentDestroyLease"],
+    };
+    const fullLegacy = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-legacy",
+      environmentConfig,
+      provider,
+    });
+    const { isolationContractDigest: _digest, ...legacyBinding } = fullLegacy;
+    let currentBinding: EmployeeExpertIsolationBinding = legacyBinding as EmployeeExpertIsolationBinding;
+    const { svc, store } = buildService({ resolveIsolationBinding: async () => currentBinding });
+    const accepted = await svc.createTask({
+      bearerToken: "tok",
+      orgId: "org_01",
+      expertId: "exp_fin_01",
+      delegationScope: "project:proj_A",
+      requestId: "req_legacy_initial",
+      taskText: "Legacy task before contract digest",
+      payloadDigest: "sha256:legacy-initial",
+    });
+    const upgradedBinding = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-legacy",
+      environmentConfig: { ...environmentConfig, image: "registry.example/expert:new" },
+      provider: {
+        ...provider,
+        pluginVersion: "2.0.0",
+        manifestDigest: "b".repeat(64),
+        supportedMethods: [...provider.supportedMethods, "environmentSyncIn"],
+      },
+    });
+    currentBinding = upgradedBinding;
+    await svc.createFollowup({
+      bearerToken: "tok",
+      orgId: "org_01",
+      taskId: accepted.body.taskId,
+      requestId: "req_legacy_upgrade_followup",
+      taskText: "First followup after upgrade",
+      payloadDigest: "sha256:legacy-upgrade-followup",
+    });
+    const followupAfterUpgrade = (await store.listDispatchIntents(accepted.body.taskId))
+      .filter((intent) => intent.kind === "followup")
+      .at(-1);
+    expect(followupAfterUpgrade?.payload.isolationBinding).toEqual(upgradedBinding);
+    expect((followupAfterUpgrade?.payload.isolationBinding as EmployeeExpertIsolationBinding).isolationContractDigest)
+      .toBe(upgradedBinding.isolationContractDigest);
+
+    // After the first followup persisted the digest-bearing binding, a later
+    // isolation-critical change must be rejected even though the initial
+    // intent was a legacy binding.
+    currentBinding = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-legacy",
+      environmentConfig: { ...environmentConfig, namespacePrefix: "other-" },
+      provider,
+    });
+    await expect(svc.createFollowup({
+      bearerToken: "tok",
+      orgId: "org_01",
+      taskId: accepted.body.taskId,
+      requestId: "req_legacy_critical_drift",
+      taskText: "Second followup after critical change",
+      payloadDigest: "sha256:legacy-critical-drift",
+    })).rejects.toMatchObject({ code: "EXPERT_ISOLATION_UNVERIFIED", status: 503 });
+    expect((await store.listDispatchIntents(accepted.body.taskId)).some((intent) =>
+      (intent.payload as { requestId?: string }).requestId === "req_legacy_critical_drift")).toBe(false);
   });
 
   it("canonicalizes and validates persisted isolation binding contracts", () => {
@@ -232,6 +352,251 @@ describe("Delegra #96: per-task runner isolation, runGeneration fencing, read-on
       ...right,
       provider: { ...right.provider, pluginVersion: "2.0.0" },
     })).toBe(false);
+    // Compatibility allows release metadata drift while current provider still
+    // satisfies the per-task isolation contract.
+    expect(employeeExpertIsolationBindingsCompatible(left, {
+      ...right,
+      provider: {
+        ...right.provider,
+        pluginId: "plugin-k8s-2",
+        pluginVersion: "2.0.0",
+        manifestDigest: "b".repeat(64),
+        supportedMethods: [...provider.supportedMethods, "environmentSyncIn"],
+      },
+    })).toBe(true);
+    expect(evaluateEmployeeExpertIsolationBindingCompatibility(left, {
+      ...right,
+      environmentId: "env-k8s-2",
+    })).toMatchObject({ compatible: false, reason: "environment_mismatch" });
+    expect(evaluateEmployeeExpertIsolationBindingCompatibility(left, {
+      ...right,
+      isolationContractDigest: "c".repeat(64),
+    })).toMatchObject({ compatible: false, reason: "isolation_contract_changed" });
+    expect(evaluateEmployeeExpertIsolationBindingCompatibility(left, {
+      ...right,
+      provider: { ...right.provider, perTaskIsolation: false },
+    })).toMatchObject({ compatible: false, reason: "invalid_binding" });
+    expect(evaluateEmployeeExpertIsolationBindingCompatibility(left, null))
+      .toMatchObject({ compatible: false, reason: "invalid_binding" });
+  });
+
+  it("treats non-isolation environment changes as allowed and isolation-critical changes as fail-closed", () => {
+    const config = {
+      provider: "kubernetes",
+      backend: "sandbox-cr",
+      sandboxApiVersion: "agents.x-k8s.io/v1alpha1",
+      runnerLifecycleMode: "per_turn",
+      reuseLease: false,
+      warmPool: { enabled: false },
+      namespacePrefix: "delegra-",
+      companySlug: "lab",
+      inCluster: true,
+      expertZeroTrust: { enabled: false },
+      image: "registry.example/expert:old",
+      imageAllowList: ["registry.example/expert:old"],
+      workspaceStorageClassName: "local-path",
+      workspaceSizeLimit: "8Gi",
+      defaultResources: { limits: { cpu: "2", memory: "4Gi" } },
+      egressAllowCidrs: ["0.0.0.0/0"],
+      egressAllowFqdns: [],
+      serviceAccountAnnotations: { "eks.amazonaws.com/role-arn": "arn:old", team: "lab" },
+      adapters: [{ adapterType: "paperclip_runner", runtimeImage: "registry.example/expert:old" }],
+    };
+    const provider = {
+      pluginId: "plugin-k8s-1",
+      pluginKey: "paperclip.kubernetes-sandbox-provider",
+      pluginVersion: "1.0.0",
+      manifestDigest: "a".repeat(64),
+      driverKey: "kubernetes",
+      perTaskIsolation: true as const,
+      reusableLeases: false as const,
+      supportedMethods: ["environmentAcquireLease", "environmentReleaseLease", "environmentDestroyLease"],
+    };
+    const binding = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-1",
+      environmentConfig: config,
+      provider,
+    });
+
+    const nonIsolationChanged = {
+      ...config,
+      image: "registry.example/expert:new",
+      imageAllowList: ["registry.example/expert:new"],
+      adapters: [{ adapterType: "paperclip_runner", runtimeImage: "registry.example/expert:new" }],
+      workspaceStorageClassName: "fast-ssd",
+      workspaceSizeLimit: "16Gi",
+      defaultResources: { limits: { cpu: "4", memory: "8Gi" } },
+      egressAllowCidrs: ["10.0.0.0/8"],
+      egressAllowFqdns: ["api.deepseek.com"],
+      serviceAccountAnnotations: { team: "lab", "eks.amazonaws.com/role-arn": "arn:old" },
+      podActivityDeadlineSec: 1200,
+    };
+    expect(employeeExpertIsolationBindingMatchesEnvironmentConfig(binding, nonIsolationChanged)).toBe(true);
+    // Environment envVars are part of the isolation contract digest (not silently ignored).
+    expect(employeeExpertIsolationBindingMatchesEnvironmentConfig(binding, nonIsolationChanged, {})).toBe(true);
+    expect(employeeExpertIsolationBindingMatchesEnvironmentConfig(binding, nonIsolationChanged, { MODEL_ENDPOINT: "https://new.example" })).toBe(false);
+    expect(employeeExpertIsolationBindingsCompatible(binding, createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-1",
+      environmentConfig: nonIsolationChanged,
+      environmentEnvVars: { MODEL_ENDPOINT: "https://new.example" },
+      provider,
+    }))).toBe(false);
+    expect(employeeExpertIsolationBindingsCompatible(binding, createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-1",
+      environmentConfig: nonIsolationChanged,
+      provider,
+    }))).toBe(true);
+    // Fields ignored while zero-trust is disabled / inCluster is true do not drift.
+    expect(employeeExpertIsolationBindingMatchesEnvironmentConfig(binding, {
+      ...config,
+      kubeconfig: "apiVersion: v1",
+      expertZeroTrust: { enabled: false, gatewayProxyUrl: "http://ignored.test" },
+    })).toBe(true);
+
+    const isolationCriticalChanges = [
+      { backend: "job" },
+      { sandboxApiVersion: "agents.x-k8s.io/v1beta1" },
+      { runnerLifecycleMode: "per_session" },
+      { reuseLease: true },
+      { warmPool: { enabled: true } },
+      { namespacePrefix: "other-" },
+      { companySlug: "other" },
+      { inCluster: false, kubeconfig: "apiVersion: v1" },
+      { runtimeClassName: "kata-fc" },
+      { serviceAccountAnnotations: { "eks.amazonaws.com/role-arn": "arn:new", team: "lab" } },
+      { serviceAccountAnnotations: { "eks.amazonaws.com/role-arn": "arn:old" } },
+      { expertZeroTrust: { enabled: true, gatewayProxyUrl: "http://proxy.test", gatewayProxyNamespace: "paperclip", gatewayProxyPort: 8443, leaseTokenPath: "/run/token" } },
+    ];
+    for (const change of isolationCriticalChanges) {
+      const changedConfig = { ...config, ...change };
+      const current = createEmployeeExpertIsolationBinding({
+        environmentId: "env-k8s-1",
+        environmentConfig: changedConfig,
+        provider,
+      });
+      expect(employeeExpertIsolationBindingsCompatible(binding, current)).toBe(false);
+      expect(employeeExpertIsolationBindingMatchesEnvironmentConfig(binding, changedConfig)).toBe(false);
+    }
+    const zeroTrustEnabled = {
+      ...config,
+      expertZeroTrust: {
+        enabled: true,
+        gatewayProxyUrl: "http://proxy-a.test",
+        gatewayProxyNamespace: "paperclip",
+        gatewayProxyPort: 8443,
+        leaseTokenPath: "/run/delegra-auth/lease-token",
+      },
+    };
+    const ztBinding = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-1",
+      environmentConfig: zeroTrustEnabled,
+      provider,
+    });
+    for (const zeroTrustChange of [
+      { enabled: false, gatewayProxyUrl: "http://proxy-a.test", gatewayProxyNamespace: "paperclip", gatewayProxyPort: 8443, leaseTokenPath: "/run/delegra-auth/lease-token" },
+      { enabled: true, gatewayProxyUrl: "http://proxy-b.test", gatewayProxyNamespace: "paperclip", gatewayProxyPort: 8443, leaseTokenPath: "/run/delegra-auth/lease-token" },
+      { enabled: true, gatewayProxyUrl: "http://proxy-a.test", gatewayProxyNamespace: "other", gatewayProxyPort: 8443, leaseTokenPath: "/run/delegra-auth/lease-token" },
+      { enabled: true, gatewayProxyUrl: "http://proxy-a.test", gatewayProxyNamespace: "paperclip", gatewayProxyPort: 9443, leaseTokenPath: "/run/delegra-auth/lease-token" },
+      { enabled: true, gatewayProxyUrl: "http://proxy-a.test", gatewayProxyNamespace: "paperclip", gatewayProxyPort: 8443, leaseTokenPath: "/run/other/token" },
+    ]) {
+      const changed = createEmployeeExpertIsolationBinding({
+        environmentId: "env-k8s-1",
+        environmentConfig: { ...zeroTrustEnabled, expertZeroTrust: zeroTrustChange },
+        provider,
+      });
+      expect(employeeExpertIsolationBindingsCompatible(ztBinding, changed)).toBe(false);
+    }
+    // Omitted plugin defaults and explicitly spelled defaults normalize identically.
+    const omittedDefaults = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-1",
+      environmentConfig: {
+        ...zeroTrustEnabled,
+        expertZeroTrust: { enabled: true, gatewayProxyUrl: "  http://proxy-a.test  " },
+      },
+      provider,
+    });
+    expect(employeeExpertIsolationBindingsCompatible(ztBinding, omittedDefaults)).toBe(true);
+    expect(employeeExpertIsolationContractDigest({
+      ...zeroTrustEnabled,
+      expertZeroTrust: { enabled: true, gatewayProxyUrl: "http://proxy-a.test" },
+    })).toBe(employeeExpertIsolationContractDigest(zeroTrustEnabled));
+    // Port must be a positive integer number; a string does not normalize to the default.
+    const stringPort = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-1",
+      environmentConfig: {
+        ...zeroTrustEnabled,
+        expertZeroTrust: { ...zeroTrustEnabled.expertZeroTrust, gatewayProxyPort: "8443" },
+      },
+      provider,
+    });
+    expect(employeeExpertIsolationBindingsCompatible(ztBinding, stringPort)).toBe(false);
+  });
+
+  it("keeps legacy bindings without a contract digest compatible with a verified current environment", () => {
+    const provider = {
+      pluginId: "plugin-k8s-1",
+      pluginKey: "paperclip.kubernetes-sandbox-provider",
+      pluginVersion: "1.0.0",
+      manifestDigest: "a".repeat(64),
+      driverKey: "kubernetes",
+      perTaskIsolation: true as const,
+      reusableLeases: false as const,
+      supportedMethods: ["environmentAcquireLease", "environmentReleaseLease", "environmentDestroyLease"],
+    };
+    const oldConfig = {
+      provider: "kubernetes",
+      backend: "sandbox-cr",
+      sandboxApiVersion: "agents.x-k8s.io/v1alpha1",
+      runnerLifecycleMode: "per_turn",
+      reuseLease: false,
+      warmPool: { enabled: false },
+      namespacePrefix: "delegra-",
+      companySlug: "lab",
+      inCluster: true,
+      expertZeroTrust: { enabled: false },
+      image: "registry.example/expert:old",
+    };
+    const full = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-1",
+      environmentConfig: oldConfig,
+      provider,
+    });
+    const { isolationContractDigest: _legacyOmitted, ...legacy } = full;
+    const legacyBinding = legacy as EmployeeExpertIsolationBinding;
+    expect(legacyBinding.isolationContractDigest).toBeUndefined();
+    const current = createEmployeeExpertIsolationBinding({
+      environmentId: "env-k8s-1",
+      environmentConfig: {
+        ...oldConfig,
+        image: "registry.example/expert:new",
+        imageAllowList: ["registry.example/expert:new"],
+        workspaceStorageClassName: "fast-ssd",
+      },
+      provider: {
+        ...provider,
+        pluginId: "plugin-k8s-2",
+        pluginVersion: "2.0.0",
+        manifestDigest: "b".repeat(64),
+        supportedMethods: [...provider.supportedMethods, "environmentSyncIn"],
+      },
+    });
+    expect(evaluateEmployeeExpertIsolationBindingCompatibility(legacyBinding, current))
+      .toMatchObject({ compatible: true, legacy: true });
+    expect(employeeExpertIsolationBindingMatchesEnvironmentConfig(legacyBinding, {
+      ...oldConfig,
+      image: "registry.example/expert:new",
+    })).toBe(true);
+    expect(employeeExpertIsolationBindingMatchesEnvironmentConfig(legacyBinding, { ...oldConfig, reuseLease: true })).toBe(false);
+    expect(employeeExpertIsolationBindingsCompatible(legacyBinding, { ...current, environmentId: "env-k8s-2" })).toBe(false);
+    expect(employeeExpertIsolationBindingsCompatible(legacyBinding, null)).toBe(false);
+    // Legacy-to-legacy falls back to exact canonical equality.
+    expect(employeeExpertIsolationBindingsCompatible(legacyBinding, legacyBinding)).toBe(true);
+    expect(employeeExpertIsolationBindingsCompatible(legacyBinding, {
+      ...legacyBinding,
+      environmentConfigDigest: "f".repeat(64),
+    })).toBe(false);
+    expect(employeeExpertIsolationContractDigest(oldConfig))
+      .toBe(full.isolationContractDigest);
   });
 
   it("isolates two concurrent DSH sessions from the same employee calling the same expert with zero shared thread, workspace, tool cache, or sandbox claim", async () => {

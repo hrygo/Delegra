@@ -27,7 +27,7 @@ import {
 import {
   createEmployeeExpertIsolationBinding,
   createRuntimeIsolationBindingResolver,
-  employeeExpertIsolationBindingsEqual,
+  employeeExpertIsolationBindingsCompatible,
   employeeExpertIsolationProviderManifestDigest,
   isVerifiedKubernetesEmployeeExpertEnvironment,
   isVerifiedKubernetesPerTaskIsolationProvider,
@@ -795,12 +795,14 @@ export async function createApp(
   });
   const unregisterIsolationVerifier = registerEmployeeExpertIsolationVerifier(
     db,
-    async ({ orgId, expertId, binding }) =>
-      employeeExpertIsolationBindingsEqual(binding, await resolveEmployeeExpertIsolationBinding({
+    async ({ orgId, expertId, binding }) => employeeExpertIsolationBindingsCompatible(
+      binding,
+      await resolveEmployeeExpertIsolationBinding({
         orgId,
         expertId,
         environmentId: binding.environmentId,
-      })),
+      }),
+    ),
   );
   const employeeExpertsStore = createPgEmployeeExpertsStore(db);
   const employeeExpertsAdapters = createPgEmployeeExpertsAdapters(db);
@@ -870,22 +872,37 @@ export async function createApp(
     expertGatewayAuthz,
     acquireGatewayLease: acquireExpertGatewayLease,
   });
+  const kubernetesSandboxProviderReady = async (): Promise<boolean> => {
+    const provider = await resolvePluginSandboxProviderDriverByKey({
+      db,
+      driverKey: "kubernetes",
+      workerManager,
+      requireRunning: true,
+    });
+    if (!provider) return false;
+    const supportedMethods = workerManager.getWorker(provider.plugin.id)?.supportedMethods ?? [];
+    return isVerifiedKubernetesPerTaskIsolationProvider({
+      pluginKey: provider.plugin.pluginKey,
+      perTaskIsolation: provider.driver.sandboxCapabilities?.perTaskIsolation,
+      reusableLeases: provider.driver.sandboxCapabilities?.reusableLeases,
+      supportedMethods,
+    });
+  };
   const employeeExpertDispatchWorker = createEmployeeExpertDispatchWorker({
     store: employeeExpertsStore,
     resolveIsolationBinding: (target) => resolveEmployeeExpertIsolationBinding(target),
     dispatchRun: employeeExpertRunnerBridge.dispatchRun,
     onCancelRun: employeeExpertRunnerBridge.onCancelRun,
     reconcileTerminalRuns: employeeExpertRunnerBridge.reconcileTerminalRuns,
+    shouldDeferPoll: async () => !(await kubernetesSandboxProviderReady()),
   });
   app.locals.employeeExpertRunnerBridge = employeeExpertRunnerBridge;
   app.locals.employeeExpertDispatchWorker = employeeExpertDispatchWorker;
-  if (
-    (opts.startEmployeeExpertDispatchWorker === true ||
-      process.env.DELEGRA_EXPERT_DISPATCH_WORKER_ENABLED === "true") &&
-    !isWarmStandby()
-  ) {
-    employeeExpertDispatchWorker.start();
-  }
+  let employeeExpertDispatchWorkerStopped = false;
+  const employeeExpertDispatchWorkerEnabled = (
+    opts.startEmployeeExpertDispatchWorker === true ||
+    process.env.DELEGRA_EXPERT_DISPATCH_WORKER_ENABLED === "true"
+  ) && !isWarmStandby();
   const chatChannels = chatChannelService(db, {
     allowLocalVoiceBoard: opts.deploymentMode === "local_trusted",
     deferWebhookProcessing: true,
@@ -1758,6 +1775,14 @@ export async function createApp(
       logger.error({ err }, "Failed to load ready plugins on startup");
     });
   app.locals.bundledPluginsStartup = trackIdleWork(bundledPluginsStartup);
+  // Dispatch only after bundled plugin workers (including the Kubernetes
+  // sandbox provider) finish activation, so a restart cannot consume dispatch
+  // attempts against a not-yet-running provider.
+  if (employeeExpertDispatchWorkerEnabled) {
+    void bundledPluginsStartup.finally(() => {
+      if (!employeeExpertDispatchWorkerStopped) employeeExpertDispatchWorker.start();
+    });
+  }
   // Manifest ids the managed auto-install list resolves to; the managed
   // environments bootstrap checks plugin entries against them.
   app.locals.managedBundledPluginKeys = managedBundledPluginKeys;
@@ -1773,8 +1798,11 @@ export async function createApp(
   const shutdownAppServices = (): Promise<void> => {
     if (appServicesShutdown) return appServicesShutdown;
     appServicesShutdown = finishServiceShutdown(() => scheduler.stop(), async () => {
-      await loader.stopActivationTimeoutRecovery();
+      // Stop accepting/starting dispatch polls before awaiting plugin teardown
+      // so a delayed startup callback cannot revive the worker mid-shutdown.
+      employeeExpertDispatchWorkerStopped = true;
       employeeExpertDispatchWorker.stop();
+      await loader.stopActivationTimeoutRecovery();
       await agentLifecycle.stop();
       unregisterMcpOwners();
       await publicMcpEvents?.stop();

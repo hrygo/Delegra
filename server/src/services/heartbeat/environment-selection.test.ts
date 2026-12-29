@@ -185,6 +185,47 @@ describe.skipIf(!support.supported)("heartbeat environment selection boundary", 
     expect(selected.environmentResolution).toEqual({ environmentId: boundEnvironment.id, source: "run" });
     expect(selected.selectedEnvironmentId).toBe(boundEnvironment.id);
 
+    // A non-isolation environment upgrade (runtime image, resources, storage)
+    // keeps the persisted task on its contract; an isolation-critical change
+    // still fails closed even if the verifier callback is permissive.
+    const upgradedConfig = {
+      ...environmentConfig,
+      image: "registry.example/expert:new",
+      imageAllowList: ["registry.example/expert:new"],
+      workspaceStorageClassName: "fast-ssd",
+      defaultResources: { limits: { cpu: "4", memory: "8Gi" } },
+    };
+    await db.update(environments).set({ config: upgradedConfig }).where(eq(environments.id, boundEnvironment.id));
+    expect((await selectHeartbeatEnvironment(db, f.input)).selectedEnvironmentId).toBe(boundEnvironment.id);
+    // Environment envVars participate in the contract digest and must not drift silently.
+    await db.update(environments).set({ envVars: { MODEL_ENDPOINT: "https://new.example" } })
+      .where(eq(environments.id, boundEnvironment.id));
+    await expect(selectHeartbeatEnvironment(db, f.input)).rejects.toMatchObject({
+      resultJson: { configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" } },
+    });
+    await db.update(environments).set({ envVars: {} }).where(eq(environments.id, boundEnvironment.id));
+    await db.update(environments).set({ config: { ...environmentConfig, backend: "job" } })
+      .where(eq(environments.id, boundEnvironment.id));
+    await expect(selectHeartbeatEnvironment(db, f.input)).rejects.toMatchObject({
+      resultJson: { configurationIncomplete: { reason: "employee_expert_isolation_binding_mismatch" } },
+    });
+    await db.update(environments).set({ config: environmentConfig }).where(eq(environments.id, boundEnvironment.id));
+
+    // A legacy binding (without the contract digest) is still accepted when
+    // the current environment row passes every isolation check.
+    const { isolationContractDigest: _legacyDigest, ...legacyBinding } = binding;
+    f.input.run.contextSnapshot = {
+      employeeExpertTaskId: taskId,
+      employeeExpertIsolationBinding: legacyBinding,
+    };
+    await db.update(environments).set({ config: upgradedConfig }).where(eq(environments.id, boundEnvironment.id));
+    expect((await selectHeartbeatEnvironment(db, f.input)).selectedEnvironmentId).toBe(boundEnvironment.id);
+    await db.update(environments).set({ config: environmentConfig }).where(eq(environments.id, boundEnvironment.id));
+    f.input.run.contextSnapshot = {
+      employeeExpertTaskId: taskId,
+      employeeExpertIsolationBinding: binding,
+    };
+
     // A generic scheduler or restart recovery claims the same persisted task.
     delete f.input.verifyEmployeeExpertIsolationBinding;
     const verify = vi.fn(async () => true);

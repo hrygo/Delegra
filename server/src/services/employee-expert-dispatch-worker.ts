@@ -7,7 +7,7 @@ import {
 import {
   buildIsolatedEmployeeTaskExecutionContext,
   deriveExpertNativeIssueUuidV5,
-  employeeExpertIsolationBindingsEqual,
+  employeeExpertIsolationBindingsCompatible,
   isEmployeeExpertIsolationBinding,
   type EmployeeExpertIsolationBinding,
   type IsolatedEmployeeTaskExecutionContext,
@@ -71,6 +71,12 @@ export interface EmployeeExpertDispatchWorkerOptions {
   isTransientError?: (error: unknown) => boolean;
   /** Reconciles terminal runs so process restarts cannot lose result publication. */
   reconcileTerminalRuns?: () => Promise<void>;
+  /**
+   * Returns true while a process-startup dependency (for example the
+   * Kubernetes provider worker) is not ready. Deferred polls claim nothing,
+   * so intents stay pending without consuming retry attempts.
+   */
+  shouldDeferPoll?: () => boolean | Promise<boolean>;
   now?: () => number;
 }
 
@@ -296,7 +302,7 @@ export function createEmployeeExpertDispatchWorker(options: EmployeeExpertDispat
         environmentId: expectedBinding.environmentId,
       })
       : null;
-    if ((options.resolveIsolationBinding && !employeeExpertIsolationBindingsEqual(expectedBinding, currentBinding))
+    if ((options.resolveIsolationBinding && !employeeExpertIsolationBindingsCompatible(expectedBinding, currentBinding))
       || (!options.resolveIsolationBinding && options.isIsolationVerified
         && !await options.isIsolationVerified({ orgId: task.orgId, expertId: task.expertId }))) {
       const err = new EmployeeExpertsError(
@@ -422,6 +428,18 @@ export function createEmployeeExpertDispatchWorker(options: EmployeeExpertDispat
       await options.reconcileTerminalRuns?.();
     } catch {
       logger.warn({ workerId }, "Could not scan terminal employee expert runs; continuing dispatch");
+    }
+
+    if (options.shouldDeferPoll) {
+      try {
+        if (await options.shouldDeferPoll()) return counters;
+      } catch (err) {
+        logger.warn(
+          { workerId, err: err instanceof Error ? err.message : String(err) },
+          "Could not verify employee expert dispatch readiness; deferring poll",
+        );
+        return counters;
+      }
     }
 
     const { claimed, deadLettered } = await options.store.claimNextDispatchIntents({
