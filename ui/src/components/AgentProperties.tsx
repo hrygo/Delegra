@@ -10,6 +10,7 @@ import { AgentStatusBadge } from "./StatusBadge";
 import { Identity } from "./Identity";
 import { formatDate, agentUrl } from "../lib/utils";
 import { Separator } from "@/components/ui/separator";
+import { EXPERT_DISCLOSURE_LABELS, resolveEmployeeExpertCard } from "@/lib/agent-expert-profile";
 
 interface AgentPropertiesProps {
   agent: Agent;
@@ -38,6 +39,10 @@ export function AgentProperties({ agent, runtimeState }: AgentPropertiesProps) {
   });
 
   const reportsToAgent = agent.reportsTo ? agents?.find((a) => a.id === agent.reportsTo) : null;
+  const expertCard = resolveEmployeeExpertCard(agent);
+  const introduction = expertCard.introduction;
+  const capabilityTags = expertCard.tags;
+  const restricted = expertCard.disclosureState === "restricted";
 
   return (
     <div className="space-y-4">
@@ -60,6 +65,42 @@ export function AgentProperties({ agent, runtimeState }: AgentPropertiesProps) {
             <span className="text-sm">{agent.title}</span>
           </PropertyRow>
         )}
+        <PropertyRow label="Expert introduction">
+          <span className="text-sm whitespace-pre-wrap break-words min-w-0">
+            {introduction && introduction.length > 0
+              ? introduction
+              : introduction === ""
+                ? <span className="text-muted-foreground">Empty string</span>
+                : <span className="text-muted-foreground">Not set</span>}
+          </span>
+        </PropertyRow>
+        <PropertyRow label="Capability tags">
+          {capabilityTags.length > 0 ? (
+            capabilityTags.map((tag, index) => (
+              <span
+                key={`${tag}-${index}`}
+                className="rounded-md border border-border bg-muted px-2 py-0.5 text-xs text-foreground"
+              >
+                {tag || "Empty"}
+              </span>
+            ))
+          ) : (
+            <span className="text-xs text-muted-foreground">None</span>
+          )}
+        </PropertyRow>
+        <PropertyRow label="Visible to employees">
+          <span
+            className={
+              restricted
+                ? "text-sm text-destructive"
+                : expertCard.disclosureState === "available"
+                  ? "text-sm"
+                  : "text-sm text-amber-600 dark:text-amber-400"
+            }
+          >
+            {EXPERT_DISCLOSURE_LABELS[expertCard.disclosureState]}
+          </span>
+        </PropertyRow>
         <PropertyRow label="Adapter">
           <span className="text-sm font-mono" title={agent.adapterType}>{agentExecutionLabel(agent)}</span>
         </PropertyRow>

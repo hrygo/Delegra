@@ -62,7 +62,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, SelectPopover } from "@/components/ui/select";
 import { AdapterMark } from "./AdapterMark";
-import { FolderOpen, Heart, X, Copy, Check, ExternalLink, Loader2, TriangleAlert, Bug } from "lucide-react";
+import { FolderOpen, Heart, Copy, Check, ExternalLink, Loader2, TriangleAlert, Bug } from "lucide-react";
 import { asBoolean, asFiniteNumber, asObject, cn } from "../lib/utils";
 import { copyTextToClipboard } from "../lib/clipboard";
 import {
@@ -96,7 +96,6 @@ import { getUIAdapter } from "../adapters";
 import { ClaudeLocalAdvancedFields } from "../adapters/claude-local/config-fields";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { ChoosePathButton } from "./PathInstructionsModal";
-import { ReportsToPicker } from "./ReportsToPicker";
 import {
   EnvironmentVariablesEditor,
   type EnvironmentVariablesEditorHandle,
@@ -1953,69 +1952,6 @@ export function AgentConfigForm(props: AgentConfigFormProps) {
             >
               {!isCreate && props.isSaving ? "Saving..." : "Save"}
             </Button>
-          </div>
-        </div>
-      )}
-
-      {/* ---- Identity (edit only) ---- */}
-      {!isCreate && (
-        <div data-config-section="identity" className={cn(!cards && "border-b border-border")}>
-          {cards
-            ? <h3 className="text-sm font-medium mb-3">{props.sectionTitles?.["identity"] ?? "Identity"}</h3>
-            : <div className="px-4 py-2 text-xs font-medium text-muted-foreground">Identity</div>
-          }
-          <div data-agent-tile={panels ? "" : undefined} className={cn(cards ? cardBody : "px-4 pb-3 space-y-3")}>
-            <Field label="Name" hint={help.name}>
-              <DraftInput
-                value={eff("identity", "name", props.agent.name)}
-                onCommit={(v) => mark("identity", "name", v)}
-                immediate
-                className={inputClass}
-                placeholder="Agent name"
-              />
-            </Field>
-            <Field label="Title" hint={help.title}>
-              <DraftInput
-                value={eff("identity", "title", props.agent.title ?? "")}
-                onCommit={(v) => mark("identity", "title", v || null)}
-                immediate
-                className={inputClass}
-                placeholder="e.g. VP of Engineering"
-              />
-            </Field>
-            <Field label="Reports to" hint={help.reportsTo}>
-              <ReportsToPicker
-                agents={companyAgents}
-                value={eff("identity", "reportsTo", props.agent.reportsTo ?? null)}
-                onChange={(id) => mark("identity", "reportsTo", id)}
-                excludeAgentIds={[props.agent.id]}
-                chooseLabel="Choose manager…"
-              />
-            </Field>
-            {isLocal && !props.hidePromptTemplate && (
-              <>
-                <Field label="Prompt Template" hint={help.promptTemplate}>
-                  <MarkdownEditor
-                    value={eff(
-                      "adapterConfig",
-                      "promptTemplate",
-                      String(config.promptTemplate ?? ""),
-                    )}
-                    onChange={(v) => mark("adapterConfig", "promptTemplate", v ?? "")}
-                    placeholder="You are agent {{ agent.name }}. Your role is {{ agent.role }}..."
-                    contentClassName="min-h-(--sz-88px) text-sm font-mono"
-                    imageUploadHandler={async (file) => {
-                      const namespace = `agents/${props.agent.id}/prompt-template`;
-                      const asset = await uploadMarkdownImage.mutateAsync({ file, namespace });
-                      return asset.contentPath;
-                    }}
-                  />
-                </Field>
-                <div className="rounded-md border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-100">
-                  Prompt template is replayed on every heartbeat. Keep it compact and dynamic to avoid recurring token cost and cache churn.
-                </div>
-              </>
-            )}
           </div>
         </div>
       )}

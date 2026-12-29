@@ -160,6 +160,8 @@ import {
 } from "@/components/ui/alert-dialog";
 export { syncAgentRouteAfterRename };
 import { humanAgentCreatorUserId, resolveAgentCreatorLabel } from "../lib/agent-creator";
+import { ExpertProfileReadout } from "../components/ExpertProfileReadout";
+import { ExpertProfileEditor, useExpertProfileDraft } from "../components/ExpertProfileEditor";
 import {
   isStarred,
   resourceMembershipState,
@@ -1499,6 +1501,7 @@ export function AgentOverview({
           </span>}>
           <div className="flex flex-col pb-3">
             <AgentReportingManager key={agent.id} agent={agent} />
+            <ExpertProfileReadout agent={agent} />
             {directReports.length > 0 && <div className="flex flex-col gap-1.5 px-(--agent-detail-module-inset) py-1.5 text-sm">
               <span className="text-muted-foreground">Direct reports:</span>
               <AgentDirectReports reports={directReports} />
@@ -1892,6 +1895,13 @@ export function PromptsTab({
   const queryClient = useQueryClient();
   const { selectedCompanyId } = useCompany();
   const { isMobile } = useSidebar();
+  const expertProfile = useExpertProfileDraft({ agent, companyId });
+  const {
+    dirty: expertProfileDirty,
+    saving: expertProfileSaving,
+    save: saveExpertProfile,
+    discard: discardExpertProfile,
+  } = expertProfile;
   const [selectedFile, setSelectedFileState] = useState<string>("AGENTS.md");
   const [instructionMode, setInstructionMode] = useState<"edit" | "raw">("raw");
   const [showFilePanel, setShowFilePanel] = useState(false);
@@ -2252,8 +2262,8 @@ export function PromptsTab({
       ),
   );
   const fileDirty = (fileNameDraft !== null && fileNameDraft !== selectedOrEntryFile) || (draft !== null && draft !== currentContent) || pendingFiles.includes(selectedOrEntryFile);
-  const isDirty = bundleDirty || fileDirty || candidateRunId !== null;
-  const isSaving = fileSaveInProgress || updateBundle.isPending || saveFile.isPending || resolveCandidate.isPending || loadCandidate.isPending || refreshCandidateBase.isPending || deleteFile.isPending || awaitingRefresh;
+  const isDirty = bundleDirty || fileDirty || candidateRunId !== null || expertProfileDirty;
+  const isSaving = fileSaveInProgress || expertProfileSaving || updateBundle.isPending || saveFile.isPending || resolveCandidate.isPending || loadCandidate.isPending || refreshCandidateBase.isPending || deleteFile.isPending || awaitingRefresh;
 
   useEffect(() => { onSavingChange(isSaving); }, [onSavingChange, isSaving]);
   useEffect(() => { onDirtyChange(isDirty); }, [onDirtyChange, isDirty]);
@@ -2275,6 +2285,10 @@ export function PromptsTab({
           return;
         }
         setFileNameError(null);
+        if (expertProfileDirty) {
+          const savedProfile = await saveExpertProfile();
+          if (!savedProfile) return;
+        }
         const shouldClearLegacy =
           Boolean(bundle?.legacyPromptTemplateActive) || Boolean(bundle?.legacyBootstrapPromptTemplateActive);
         if (bundleDirty && bundleDraft) {
@@ -2338,6 +2352,8 @@ export function PromptsTab({
     selectedFileDetail?.revision?.id,
     currentEntryFile,
     currentMode,
+    expertProfileDirty,
+    saveExpertProfile,
     saveFile,
     selectedOrEntryFile,
     renamedFilePath,
@@ -2354,6 +2370,7 @@ export function PromptsTab({
 
   useEffect(() => {
     onCancelActionChange(isDirty ? () => {
+      discardExpertProfile();
       draftBaseRevisionRef.current = undefined;
       draftBaseHashRef.current = undefined;
       setCandidateRunId(null);
@@ -2372,7 +2389,7 @@ export function PromptsTab({
         });
       }
     } : null);
-  }, [bundle, isDirty, onCancelActionChange, persistedMode, persistedRootPath, resolveCandidate, pendingFiles, selectedOrEntryFile, currentEntryFile, setSelectedFile]);
+  }, [bundle, discardExpertProfile, isDirty, onCancelActionChange, persistedMode, persistedRootPath, resolveCandidate, pendingFiles, selectedOrEntryFile, currentEntryFile, setSelectedFile]);
 
   const handleSeparatorDrag = useCallback((event: React.MouseEvent) => {
     event.preventDefault();
@@ -2398,22 +2415,33 @@ export function PromptsTab({
   const instructionsSideBySide =
     !isMobile && instructionPaneWidth !== null && instructionPaneWidth >= filePanelWidth + 520;
 
+  const expertProfilePanel = <ExpertProfileEditor draft={expertProfile} />;
+
   if (!isLocal) {
     return (
-      <div className="max-w-3xl">
-        <p className="text-sm text-muted-foreground">
-          Instructions bundles are only available for local adapters.
-        </p>
+      <div className="space-y-6">
+        {expertProfilePanel}
+        <div className="max-w-3xl">
+          <p className="text-sm text-muted-foreground">
+            Instructions bundles are only available for local adapters.
+          </p>
+        </div>
       </div>
     );
   }
 
   if (bundleLoading && !bundle) {
-    return <PromptsTabSkeleton />;
+    return (
+      <div className="space-y-6">
+        {expertProfilePanel}
+        <PromptsTabSkeleton />
+      </div>
+    );
   }
 
   return (
     <div className="space-y-6">
+      {expertProfilePanel}
       {(bundle?.warnings ?? []).length > 0 && (
         <div className="space-y-2">
           {(bundle?.warnings ?? []).map((warning) => (
