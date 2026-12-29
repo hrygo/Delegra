@@ -16,11 +16,35 @@ export interface PrivateEmployeeExpertTaskDescriptor {
 
 export interface AclActorIdentity {
   type?: string;
+  source?: string | null;
   userId?: string | null;
   companyId?: string | null;
   companyIds?: readonly string[] | null;
   isInstanceAdmin?: boolean;
   auditAuthorized?: boolean;
+}
+
+/**
+ * Compliance/audit principals may view private employee expert tasks:
+ * - employee credentials whose membership role carries audit authority
+ *   (`auditAuthorized`), or
+ * - platform administrators on the board (instance admins and the local
+ *   implicit board), matching the operators the privileged agent-action audit
+ *   feed already trusts for full attribution.
+ *
+ * Platform audit principals are deployment-scoped: they pass the private-task
+ * org gate even when their `companyIds` is empty or names another company.
+ * Company-scoped HTTP routes still enforce their own company access gate.
+ * Ordinary company members (owners, operators, viewers) stay org-gated and
+ * excluded from private tasks they do not own.
+ */
+function isPrivateExpertPlatformAdmin(actor: AclActorIdentity): boolean {
+  return actor.type === "board"
+    && (actor.isInstanceAdmin === true || actor.source === "local_implicit");
+}
+
+function isPrivateExpertAuditPrincipal(actor: AclActorIdentity): boolean {
+  return actor.auditAuthorized === true || isPrivateExpertPlatformAdmin(actor);
 }
 
 /**
@@ -43,7 +67,11 @@ export function canActorViewPrivateEmployeeExpertTask(
     : actor.companyId
       ? [actor.companyId]
       : [];
-  if (actorOrgIds.length > 0 && !actorOrgIds.includes(task.orgId)) {
+  if (
+    !isPrivateExpertPlatformAdmin(actor)
+    && actorOrgIds.length > 0
+    && !actorOrgIds.includes(task.orgId)
+  ) {
     return false;
   }
   if (task.visibility !== "private") {
@@ -53,7 +81,7 @@ export function canActorViewPrivateEmployeeExpertTask(
   if (userId && userId === task.responsibleUserId) {
     return true;
   }
-  if (actor.auditAuthorized === true) {
+  if (isPrivateExpertAuditPrincipal(actor)) {
     return true;
   }
   if (userId && auditSubjects && auditSubjects.has(userId)) {

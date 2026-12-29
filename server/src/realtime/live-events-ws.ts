@@ -56,7 +56,7 @@ import { getHeartbeatRunReadDecisions } from "../services/heartbeat-run-privacy.
 import { canActorReceivePrivateEmployeeExpertEvent } from "../services/employee-expert-acl.js";
 import { canActorReadCase } from "../services/case-access.js";
 
-interface UpgradeContext {
+export interface UpgradeContext {
   actor: AuthorizationActor;
   apiKeyId?: string;
   companyId: string;
@@ -69,6 +69,8 @@ export interface CloudUpgradeActor {
   userId: string;
   /** Companies this actor may subscribe to (primary stack company + real memberships). */
   companyIds: string[];
+  /** Mirrors `resolveCloudTenantActor`'s owner-instance-admin elevation. */
+  isInstanceAdmin?: boolean;
 }
 
 interface IncomingMessageWithContext extends IncomingMessage {
@@ -139,7 +141,7 @@ function headersFromIncomingMessage(req: IncomingMessage): Headers {
   return headers;
 }
 
-async function authorizeUpgrade(
+export async function authorizeUpgrade(
   db: Db,
   req: IncomingMessage,
   companyId: string,
@@ -181,7 +183,13 @@ async function authorizeUpgrade(
           companyId,
           actorType: "board",
           actorId: cloudActor.userId,
-          actor: { type: "board", userId: cloudActor.userId, source: "cloud_tenant", companyIds: cloudActor.companyIds },
+          actor: {
+            type: "board",
+            userId: cloudActor.userId,
+            source: "cloud_tenant",
+            companyIds: cloudActor.companyIds,
+            isInstanceAdmin: cloudActor.isInstanceAdmin === true,
+          },
         };
       }
     }
@@ -219,7 +227,13 @@ async function authorizeUpgrade(
       companyId,
       actorType: "board",
       actorId: userId,
-      actor: { type: "board", userId, source: "session", companyIds: memberships.map(m => m.companyId) },
+      actor: {
+        type: "board",
+        userId,
+        source: "session",
+        companyIds: memberships.map(m => m.companyId),
+        isInstanceAdmin: Boolean(roleRow),
+      },
     };
   }
 

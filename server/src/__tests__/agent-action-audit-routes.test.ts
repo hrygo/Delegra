@@ -48,7 +48,7 @@ describePostgres("agent action audit routes", () => {
     ({ activityRoutes } = await import("../routes/activity.js"));
     tempDb = await startEmbeddedPostgresTestDatabase("paperclip-agent-action-audit-");
     db = createDb(tempDb.connectionString);
-  });
+  }, 180_000);
 
   afterEach(async () => {
     await db.delete(activityLog);
@@ -253,6 +253,51 @@ describePostgres("agent action audit routes", () => {
         createdAt: expect.any(String),
       }));
     }
+  });
+
+  it("reports the run owner's agent id separately from the acting agent id", async () => {
+    const { company, agent, otherAgent } = await seed();
+    const foreignRun = await db.insert(heartbeatRuns).values({
+      companyId: company.id,
+      agentId: otherAgent.id,
+    }).returning().then((rows) => rows[0]!);
+    await db.insert(activityLog).values({
+      companyId: company.id,
+      actorType: "agent",
+      actorId: agent.id,
+      action: "heartbeat.watchdog_decision_recorded",
+      entityType: "heartbeat_run",
+      entityId: foreignRun.id,
+      agentId: agent.id,
+      runId: foreignRun.id,
+      createdAt: new Date("2026-07-18T00:00:00.000Z"),
+    });
+    const response = await request(await createApp(db, {
+      type: "board", userId: "local-board", companyIds: [company.id], source: "local_implicit", isInstanceAdmin: false,
+    })).get(`/api/companies/${company.id}/audit/agent-actions?entityType=heartbeat_run`);
+    expect(response.status).toBe(200);
+    expect(response.body.items).toEqual([
+      expect.objectContaining({
+        agentId: agent.id,
+        runId: foreignRun.id,
+        runAgentId: otherAgent.id,
+      }),
+    ]);
+
+    await db.insert(companyMemberships).values({
+      companyId: company.id,
+      principalType: "user",
+      principalId: "reader",
+      status: "active",
+      membershipRole: "viewer",
+    });
+    const basic = await request(await createApp(db, {
+      type: "board", userId: "reader", companyIds: [company.id], source: "session", isInstanceAdmin: false,
+    })).get(`/api/companies/${company.id}/audit/agent-actions?actorScope=all`);
+    expect(basic.status).toBe(200);
+    expect(basic.body.accessTier).toBe("basic");
+    expect(basic.body.items.find((item: { entityId: string }) => item.entityId === foreignRun.id))
+      .toMatchObject({ agentId: null, runId: null, runAgentId: null });
   });
 
   it("rejects the full filter set for a basic all-actors reader", async () => {

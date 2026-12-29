@@ -33,6 +33,8 @@ export interface AuditActionRecord {
   entityId: string;
   agentId: string | null;
   runId: string | null;
+  /** Agent that owns the run, when it differs from the acting agent. */
+  runAgentId?: string | null;
   responsibleUserId: string | null;
   details: Record<string, unknown> | null;
   createdAt: string;

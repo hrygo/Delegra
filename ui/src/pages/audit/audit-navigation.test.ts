@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   agentAuditHref,
+  auditRecordRunHref,
   auditScopeFromSearchParams,
   auditSectionHref,
   caseAuditHref,
@@ -28,6 +29,21 @@ describe("audit navigation", () => {
     expect(runAuditHref("run-1", "agent-1")).toBe(
       "/activity?mode=agents&agentId=agent-1&runId=run-1",
     );
+  });
+
+  it("targets the run owner agent for audit activity run links", () => {
+    expect(auditRecordRunHref({ runId: "run-1", agentId: "actor-agent", runAgentId: "run-agent" }))
+      .toBe("/agents/run-agent/runs/run-1");
+    expect(auditRecordRunHref({ runId: "run-1", agentId: "actor-agent", runAgentId: null }))
+      .toBe("/agents/actor-agent/runs/run-1");
+    expect(auditRecordRunHref({ runId: "run-1", agentId: "actor-agent" }))
+      .toBe("/agents/actor-agent/runs/run-1");
+    expect(auditRecordRunHref({ runId: "run-1", agentId: null, runAgentId: "run-agent" }))
+      .toBe("/agents/run-agent/runs/run-1");
+    expect(auditRecordRunHref({ runId: null, agentId: "actor-agent", runAgentId: "run-agent" }))
+      .toBeNull();
+    expect(auditRecordRunHref({ runId: "run-1", agentId: null, runAgentId: null }))
+      .toBeNull();
   });
 
   it("reads supported scope parameters without treating arbitrary query data as filters", () => {

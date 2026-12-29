@@ -63,6 +63,105 @@ describe("Delegra #97: 4-role + auditor private task ACL negative matrix (CORP-D
     }
   });
 
+  it("allows board platform administrators across org scopes while ordinary members stay excluded", async () => {
+    const privateByRun = new Map([[PRIVATE_TASK.runId!, PRIVATE_TASK]]);
+    const runs = [{ id: "run_priv_01", companyId: ORG_A, status: "running" }];
+    const platformAdminEmptyOrgs = {
+      type: "board",
+      userId: "platform-admin",
+      companyIds: [],
+      isInstanceAdmin: true,
+      source: "session",
+    };
+    const platformAdminOtherOrg = {
+      type: "board",
+      userId: "platform-admin",
+      companyId: ORG_B,
+      companyIds: [ORG_B],
+      isInstanceAdmin: true,
+      source: "session",
+    };
+    const platformAdminSameOrg = {
+      type: "board",
+      userId: "platform-admin",
+      companyId: ORG_A,
+      companyIds: [ORG_A],
+      isInstanceAdmin: true,
+      source: "session",
+    };
+    const localBoard = { type: "board", userId: "local-board", source: "local_implicit" };
+    const ordinaryActors = [
+      {
+        label: "member/owner/operator",
+        actor: {
+          type: "board",
+          userId: "emp_colleague",
+          companyId: ORG_A,
+          companyIds: [ORG_A],
+          isInstanceAdmin: false,
+          source: "session",
+        },
+      },
+      {
+        label: "cross-org ordinary member/owner/operator",
+        actor: {
+          type: "board",
+          userId: "emp_other_org",
+          companyId: ORG_B,
+          companyIds: [ORG_B],
+          isInstanceAdmin: false,
+          source: "session",
+        },
+      },
+    ];
+
+    for (const auditor of [platformAdminEmptyOrgs, platformAdminOtherOrg, platformAdminSameOrg, localBoard]) {
+      expect(canActorViewPrivateEmployeeExpertTask(PRIVATE_TASK, auditor, AUDIT_SUBJECTS)).toBe(true);
+      expect(filterPrivateEmployeeExpertRunsFromRecords(runs, privateByRun, auditor, AUDIT_SUBJECTS))
+        .toEqual(runs);
+    }
+    for (const { label, actor } of ordinaryActors) {
+      expect(canActorViewPrivateEmployeeExpertTask(PRIVATE_TASK, actor, AUDIT_SUBJECTS), label).toBe(false);
+      expect(filterPrivateEmployeeExpertRunsFromRecords(runs, privateByRun, actor, AUDIT_SUBJECTS), label)
+        .toEqual([]);
+    }
+
+    const wsEvent = {
+      companyId: ORG_A,
+      type: "heartbeat.run.status" as const,
+      payload: { runId: PRIVATE_TASK.runId!, status: "running" },
+    };
+    for (const auditor of [platformAdminEmptyOrgs, platformAdminOtherOrg, localBoard]) {
+      expect(isPrivateEmployeeExpertEventVisibleToActor(wsEvent, PRIVATE_TASK, auditor, AUDIT_SUBJECTS)).toBe(true);
+    }
+    expect(isPrivateEmployeeExpertEventVisibleToActor(wsEvent, PRIVATE_TASK, ordinaryActors[0]!.actor, AUDIT_SUBJECTS)).toBe(false);
+
+    const taskDb = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [{
+              taskId: PRIVATE_TASK.taskId,
+              orgId: ORG_A,
+              issuer: ISSUER,
+              responsibleUserId: PRIVATE_TASK.responsibleUserId,
+              visibility: "private",
+              originClient: "dsh",
+              runId: PRIVATE_TASK.runId,
+            }],
+          }),
+        }),
+      }),
+      execute: async () => undefined,
+    } as never;
+    await expect(canActorReceivePrivateEmployeeExpertEvent(taskDb, localBoard as never, wsEvent as never))
+      .resolves.toBe(true);
+    await expect(canActorReceivePrivateEmployeeExpertEvent(taskDb, platformAdminOtherOrg as never, wsEvent as never))
+      .resolves.toBe(true);
+    await expect(canActorReceivePrivateEmployeeExpertEvent(taskDb, ordinaryActors[0]!.actor as never, wsEvent as never))
+      .resolves.toBe(false);
+  });
+
   it("suppresses WebSocket broadcast events for private employee expert runs for unauthorized colleagues and cross-org users", () => {
     const wsEvent = {
       companyId: ORG_A,

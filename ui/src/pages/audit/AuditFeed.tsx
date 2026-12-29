@@ -21,6 +21,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import { formatActivityEntityLabel, formatActivityOutcome, formatActivityVerb } from "@/lib/activity-format";
 import { buildCompanyUserProfileMap, type CompanyUserProfile } from "@/lib/company-members";
 import { auditApi, type AuditActionRecord, type AuditActionFilters } from "@/api/audit";
+import { auditRecordRunHref } from "./audit-navigation";
 import { agentsApi } from "@/api/agents";
 import { accessApi } from "@/api/access";
 import { ApiError } from "@/api/client";
@@ -219,7 +220,7 @@ function auditOutcome(record: AuditActionRecord): string | null {
   return formatActivityOutcome(record.action, record.details);
 }
 
-function AuditRow({
+export function AuditRow({
   record,
   agentMap,
   userProfileMap,
@@ -230,6 +231,7 @@ function AuditRow({
   userProfileMap: Map<string, CompanyUserProfile>;
   casesEnabled: boolean;
 }) {
+  const runHref = auditRecordRunHref(record);
   const verb = formatActivityVerb(record.action, record.details, { agentMap, userProfileMap });
   const outcome = auditOutcome(record);
   const responsible = record.responsibleUserId ? userProfileMap.get(record.responsibleUserId) : null;
@@ -275,9 +277,9 @@ function AuditRow({
                 on behalf of {responsibleLabel}
               </span>
             ) : null}
-            {record.runId && record.agentId ? (
+            {runHref ? (
               <Link
-                to={`/agents/${record.agentId}/runs/${record.runId}`}
+                to={runHref}
                 className="text-primary hover:underline"
               >
                 View run

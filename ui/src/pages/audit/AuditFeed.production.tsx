@@ -21,6 +21,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import { formatActivityVerb } from "@/lib/activity-format";
 import { buildCompanyUserProfileMap, type CompanyUserProfile } from "@/lib/company-members";
 import { auditApi, type AuditActionRecord, type AuditActionFilters } from "@/api/audit";
+import { auditRecordRunHref } from "./audit-navigation";
 import { agentsApi } from "@/api/agents";
 import { accessApi } from "@/api/access";
 import { ApiError } from "@/api/client";
@@ -178,6 +179,7 @@ function AuditRow({
   agentMap: Map<string, Agent>;
   userProfileMap: Map<string, CompanyUserProfile>;
 }) {
+  const runHref = auditRecordRunHref(record);
   const verb = formatActivityVerb(record.action, record.details, { agentMap, userProfileMap });
   const responsible = record.responsibleUserId ? userProfileMap.get(record.responsibleUserId) : null;
   // Suppress the "on behalf of" chip when the human actor *is* the responsible user.
@@ -215,9 +217,9 @@ function AuditRow({
                 on behalf of {responsibleLabel}
               </span>
             ) : null}
-            {record.runId && record.agentId ? (
+            {runHref ? (
               <Link
-                to={`/agents/${record.agentId}/runs/${record.runId}`}
+                to={runHref}
                 className="text-primary hover:underline"
               >
                 View run

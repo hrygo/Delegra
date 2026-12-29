@@ -14,6 +14,7 @@ import {
   companyMemberships,
   connectionGrants,
   createDb,
+  employeeExpertTasks,
   heartbeatRunEvents,
   heartbeatRuns,
   issueAccessGrants,
@@ -54,6 +55,7 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
   afterEach(async () => {
     vi.restoreAllMocks();
     await db.delete(activityLog);
+    await db.delete(employeeExpertTasks);
     await db.delete(workspaceOperations);
     await db.delete(heartbeatRunEvents);
     await db.delete(issueAccessGrants);
@@ -246,7 +248,11 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
     return app;
   }
 
-  function createBoardApp(companyId: string, userId: string) {
+  function createBoardApp(
+    companyId: string,
+    userId: string,
+    options?: { isInstanceAdmin?: boolean; source?: "session" | "local_implicit" },
+  ) {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
@@ -254,8 +260,8 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
         type: "board",
         userId,
         companyIds: [companyId],
-        source: "session",
-        isInstanceAdmin: false,
+        source: options?.source ?? "session",
+        isInstanceAdmin: options?.isInstanceAdmin === true,
       };
       next();
     });
@@ -554,6 +560,65 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
     expect(activity.find((row) => row.action === "issue.updated")).toMatchObject({ actorType: "user",
       actorId: fixture.ownerUserId, entityId: fixture.issueId, details: expect.objectContaining({ status: "todo",
         previousStatus: "in_progress", reason: "stopped_while_waiting" }) });
+  });
+
+  it("lets platform administrators read private employee expert runs while ordinary members stay concealed", async () => {
+    const fixture = await seedFixture();
+    const taskId = `expert-task-${randomUUID()}`;
+    await db.insert(employeeExpertTasks).values({
+      taskId,
+      orgId: fixture.companyId,
+      instanceId: "instance-1",
+      issuer: "https://iam.corp.example",
+      responsibleUserId: fixture.ownerUserId,
+      visibility: "private",
+      originClient: "dsh",
+      expertId: fixture.ownerAgentId,
+      delegationScope: "default",
+      requestId: randomUUID(),
+      payloadDigest: "digest",
+      taskText: "Private expert task",
+      runId: fixture.privateRunId,
+    });
+    await db.update(heartbeatRuns).set({
+      contextSnapshot: {
+        issueId: fixture.issueId,
+        employeeExpertTaskId: taskId,
+        responsibleUserId: fixture.ownerUserId,
+        visibility: "private",
+        originClient: "dsh",
+      },
+    }).where(eq(heartbeatRuns.id, fixture.privateRunId));
+
+    // An ordinary same-company board member still gets the concealing 404 and
+    // the private run stays out of their generic run list.
+    const colleague = createBoardApp(fixture.companyId, fixture.otherUserId);
+    await request(colleague).get(`/api/heartbeat-runs/${fixture.privateRunId}`).expect(404);
+    const colleagueRuns = await request(colleague)
+      .get(`/api/companies/${fixture.companyId}/heartbeat-runs`).expect(200);
+    expect(colleagueRuns.body.map((run: { id: string }) => run.id)).not.toContain(fixture.privateRunId);
+
+    // The responsible employee keeps access.
+    await request(createBoardApp(fixture.companyId, fixture.ownerUserId))
+      .get(`/api/heartbeat-runs/${fixture.privateRunId}`).expect(200);
+
+    // Platform administrators (instance admins) resolve the audit-feed link and
+    // see the run in the generic list too.
+    const admin = createBoardApp(fixture.companyId, `admin-${randomUUID()}`, { isInstanceAdmin: true });
+    const detail = await request(admin).get(`/api/heartbeat-runs/${fixture.privateRunId}`).expect(200);
+    expect(detail.body).toMatchObject({ id: fixture.privateRunId, issueId: fixture.issueId });
+    const adminRuns = await request(admin)
+      .get(`/api/companies/${fixture.companyId}/heartbeat-runs`).expect(200);
+    expect(adminRuns.body.map((run: { id: string }) => run.id)).toContain(fixture.privateRunId);
+
+    // The local implicit board is the other platform audit principal.
+    const localBoard = createBoardApp(fixture.companyId, "local-board", { source: "local_implicit" });
+    const localDetail = await request(localBoard)
+      .get(`/api/heartbeat-runs/${fixture.privateRunId}`).expect(200);
+    expect(localDetail.body).toMatchObject({ id: fixture.privateRunId, issueId: fixture.issueId });
+    const localRuns = await request(localBoard)
+      .get(`/api/companies/${fixture.companyId}/heartbeat-runs`).expect(200);
+    expect(localRuns.body.map((run: { id: string }) => run.id)).toContain(fixture.privateRunId);
   });
 
   it("conceals private runs from unauthorized cancellation and watchdog mutations", async () => {

@@ -169,6 +169,7 @@ export function activityRoutes(db: Db) {
     items: Array<{
       agentId: string | null;
       runId: string | null;
+      runAgentId?: string | null;
       responsibleUserId: string | null;
       details: unknown;
     }>;
@@ -179,6 +180,7 @@ export function activityRoutes(db: Db) {
         ...item,
         agentId: null,
         runId: null,
+        runAgentId: null,
         responsibleUserId: null,
         details: null,
       })),

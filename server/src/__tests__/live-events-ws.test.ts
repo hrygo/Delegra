@@ -1,8 +1,9 @@
 import { EventEmitter } from "node:events";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
+import { companyMemberships, instanceUserRoles } from "@paperclipai/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { setupLiveEventsWebSocketServer } from "../realtime/live-events-ws.js";
+import { authorizeUpgrade, setupLiveEventsWebSocketServer } from "../realtime/live-events-ws.js";
 import { logger } from "../middleware/logger.js";
 import { idleWorkSnapshot, startTaskDrain, stopTaskDrain } from "../services/task-admission.js";
 import { readIdleSleepSafety } from "../services/idle-sleep-safety.js";
@@ -218,5 +219,91 @@ describe("setupLiveEventsWebSocketServer", () => {
 
     expect(resolveSessionFromHeaders).toHaveBeenCalledTimes(1);
     expect(socket.endedChunks[0]).toContain("403 Forbidden");
+  });
+
+  it("propagates session instance_admin to the authorized upgrade actor", async () => {
+    const db = {
+      select: () => ({
+        from: (table: unknown) => ({
+          where: () => Promise.resolve(
+            table === instanceUserRoles
+              ? [{ id: "role-1" }]
+              : [{ companyId: "company-1" }],
+          ),
+        }),
+      }),
+    } as never;
+    const url = new URL("http://localhost/api/companies/company-1/events/ws");
+    const context = await authorizeUpgrade(db, createUpgradeRequest(), "company-1", url, {
+      deploymentMode: "authenticated",
+      resolveSessionFromHeaders: async () => ({
+        user: { id: "admin-user", name: "Admin", email: "admin@example.test" },
+        session: { id: "session-1" },
+      }) as never,
+    });
+    expect(context?.actor).toMatchObject({
+      type: "board",
+      userId: "admin-user",
+      source: "session",
+      companyIds: ["company-1"],
+      isInstanceAdmin: true,
+    });
+  });
+
+  it("keeps session actors without instance_admin false and passes cloud tenant elevation through", async () => {
+    const db = {
+      select: () => ({
+        from: (table: unknown) => ({
+          where: () => Promise.resolve(
+            table === instanceUserRoles
+              ? []
+              : [{ companyId: "company-1" }],
+          ),
+        }),
+      }),
+    } as never;
+    const url = new URL("http://localhost/api/companies/company-1/events/ws");
+    const sessionContext = await authorizeUpgrade(db, createUpgradeRequest(), "company-1", url, {
+      deploymentMode: "authenticated",
+      resolveSessionFromHeaders: async () => ({
+        user: { id: "member-user", name: "Member", email: "member@example.test" },
+        session: { id: "session-2" },
+      }) as never,
+    });
+    expect(sessionContext?.actor).toMatchObject({
+      type: "board",
+      userId: "member-user",
+      source: "session",
+      isInstanceAdmin: false,
+    });
+
+    const elevatedCloudContext = await authorizeUpgrade(db, createUpgradeRequest(), "company-1", url, {
+      deploymentMode: "authenticated",
+      resolveCloudActor: async () => ({
+        userId: "cloud-admin",
+        companyIds: ["company-1"],
+        isInstanceAdmin: true,
+      }),
+    });
+    expect(elevatedCloudContext?.actor).toMatchObject({
+      type: "board",
+      userId: "cloud-admin",
+      source: "cloud_tenant",
+      isInstanceAdmin: true,
+    });
+
+    const plainCloudContext = await authorizeUpgrade(db, createUpgradeRequest(), "company-1", url, {
+      deploymentMode: "authenticated",
+      resolveCloudActor: async () => ({
+        userId: "cloud-member",
+        companyIds: ["company-1"],
+      }),
+    });
+    expect(plainCloudContext?.actor).toMatchObject({
+      type: "board",
+      userId: "cloud-member",
+      source: "cloud_tenant",
+      isInstanceAdmin: false,
+    });
   });
 });

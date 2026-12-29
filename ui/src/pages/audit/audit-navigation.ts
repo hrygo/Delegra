@@ -59,6 +59,16 @@ export function runAuditHref(runId: string, agentId?: string | null) {
   return auditSectionHref("activity", { mode: "agents", runId, agentId });
 }
 
+/** Run detail link for an audit row, preferring the run's owning agent. */
+export function auditRecordRunHref(record: {
+  runId: string | null;
+  agentId: string | null;
+  runAgentId?: string | null;
+}) {
+  const runAgentId = record.runAgentId ?? record.agentId;
+  return record.runId && runAgentId ? `/agents/${runAgentId}/runs/${record.runId}` : null;
+}
+
 export function auditScopeFromSearchParams(searchParams: URLSearchParams): AuditLinkScope {
   return {
     mode: searchParams.get("mode") === "agents" ? "agents" : "all",
